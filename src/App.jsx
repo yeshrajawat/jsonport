@@ -12,6 +12,7 @@ import UrlViewer from "./components/UrlViewer";
 import StringJsonViewer from "./components/StringJsonViewer";
 import Docs from "./components/Docs";
 import Changelog from "./components/Changelog";
+import Footer from "./components/Footer";
 import RouteErrorBoundary from "./components/ErrorBoundary";
 
 /**
@@ -46,6 +47,8 @@ function App() {
               </RouteErrorBoundary>
             </main>
           </div>
+
+          <Footer />
         </div>
       </BrowserRouter>
     </ThemeProvider>

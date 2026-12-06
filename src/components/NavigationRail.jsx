@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { version } from "../../package.json";
 import { useNavigate, useLocation } from "react-router-dom";
 import {
   CheckCircle,
@@ -111,13 +110,6 @@ export default function NavigationRail() {
         ))}
       </div>
 
-      <div className="mt-auto p-4 border-t border-[var(--border-color)] flex flex-col gap-2">
-        {!isCollapsed && (
-          <div className="mt-2 px-3 text-[10px] opacity-40 font-mono">
-            v{version}
-          </div>
-        )}
-      </div>
     </aside>
   );
 }
