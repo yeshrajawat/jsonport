@@ -78,7 +78,9 @@ Compare two JSON documents.
 
 ### String ⇄ JSON
 
-Convert between JSON and JSON written as an escaped string (as found in logs and API fields), in both directions.
+- **String → JSON** extracts the JSON from a string, as found in logs, databases and API fields: quoted (`"{\"a\":1}"`), escapes without quotes, single-quoted, or escaped more than once.
+- **JSON → String** produces an escaped string literal, with options to minify first, drop the outer quotes or write ASCII only.
+- Numbers and strings are kept exactly; results can be swapped back or opened in Explore.
 
 ### Also
 
@@ -133,7 +135,7 @@ Then open http://localhost:5173.
 src/
   components/      One component per tool, plus the app shell (header, sidebar, footer)
   components/ui/   Shared UI pieces (cards, tabs, copy/paste buttons, notes)
-  utils/           Tool logic with tests: jsonTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url
+  utils/           Tool logic with tests: jsonTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url, stringJson
   context/         Theme state
 docs/screenshots/  Images used in this README
 ```

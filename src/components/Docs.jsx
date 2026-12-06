@@ -98,8 +98,10 @@ const TOOLS = [
     name: "String ⇄ JSON",
     summary: "Convert between JSON and JSON written as an escaped string.",
     steps: [
-      "String → JSON reads a JSON-encoded string, such as \"{\\\"name\\\":\\\"John\\\"}\" from a log or API field, and shows the JSON inside it, pretty-printed and validated.",
-      "JSON → String does the reverse, ready to paste into code or a string field. Options: Minify JSON and Escape special characters.",
+      "String → JSON extracts the JSON from a string, as found in logs, databases and API fields. It accepts quoted strings (\"{\\\"a\\\":1}\"), escapes without the outer quotes, single-quoted strings, and JSON that was escaped more than once, and says what it unwrapped.",
+      "If you paste plain JSON, it says so and offers to convert it to a string instead. If the string holds plain text, the unescaped text is shown.",
+      "JSON → String produces an escaped string literal, ready for code or a string field. Options: Minify first, Include the outer quotes, and ASCII only (writes é as \\u00e9).",
+      "Numbers and strings are kept exactly as written. Swap round-trips the result, and Open in Explore takes extracted JSON there.",
     ],
   },
   {

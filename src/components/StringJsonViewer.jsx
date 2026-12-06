@@ -1,218 +1,115 @@
 import React, { useMemo, useState } from "react";
-import {
-  Code2,
-  Copy,
-  Trash2,
-  ClipboardPaste,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
-  Settings2,
-  Lightbulb,
-  RefreshCcw,
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Code2, Trash2, Settings2, RefreshCcw, Info, ExternalLink, ArrowRight } from "lucide-react";
+import { Card, Tabs, CopyButton, PasteButton, Note, smallButtonClass } from "./ui";
+import { stringToJson, jsonToString } from "../utils/stringJson";
+import { utf8Length } from "../utils/url";
 
-/* ---------- Helpers ---------- */
+/* ---------- Constants ---------- */
 
-const SAMPLE_STRING = '{"name":"John","age":25,"skills":["Java","JavaScript"],"active":true}';
-const SAMPLE_JSON = JSON.stringify(
-  {
-    name: "John",
-    age: 25,
-    skills: ["Java", "JavaScript"],
-    active: true,
+// What a JSON payload looks like when it was stored in a string field or logged
+const SAMPLE_STRING = String.raw`"{\"orderId\":12345678901234567890,\"customer\":{\"name\":\"Zoë\",\"email\":\"zoe@example.com\"},\"items\":[{\"sku\":\"A-1\",\"qty\":2,\"price\":9.90}],\"note\":\"Leave at the door\\nThanks!\"}"`;
+const SAMPLE_JSON = `{
+  "orderId": 12345678901234567890,
+  "customer": { "name": "Zoë", "email": "zoe@example.com" },
+  "items": [{ "sku": "A-1", "qty": 2, "price": 9.90 }],
+  "note": "Leave at the door\\nThanks!"
+}`;
+
+const MODES = {
+  "string-to-json": {
+    description: "Extract the JSON from a string, as found in logs, databases and API fields.",
+    placeholder: 'Paste a JSON string, e.g. "{\\"name\\":\\"John\\"}"',
+    outputLabel: "Output (JSON)",
   },
-  null,
-  2,
-);
+  "json-to-string": {
+    description: "Turn JSON into an escaped string, ready to paste into code or a string field.",
+    placeholder: 'Paste JSON, e.g. {"name": "John"}',
+    outputLabel: "Output (string)",
+  },
+};
 
-/* ---------- Small UI primitives ---------- */
+const fieldClass =
+  "px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]";
+const textareaClass =
+  "w-full h-56 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y";
 
-function Card({ children, className = "" }) {
+function Counter({ text, extra }) {
+  if (!text) return <span />;
   return (
-    <div
-      className={`rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Tabs({ tabs, value, onChange }) {
-  return (
-    <div className="flex gap-1 border-b border-[var(--border-color)] -mx-4 px-4 mb-4">
-      {tabs.map((t) => {
-        const active = t.id === value;
-        return (
-          <button
-            key={t.id}
-            onClick={() => onChange(t.id)}
-            className={`relative px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-              active
-                ? "text-[var(--accent)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-            }`}
-          >
-            {t.label}
-            {active && (
-              <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-[var(--accent)]" />
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function CharCount({ text }) {
-  return (
-    <span className="text-[10px] opacity-50 font-mono">{text.length} characters</span>
-  );
-}
-
-function CopyButton({ getValue }) {
-  const [copied, setCopied] = useState(false);
-  const handle = async () => {
-    const v = getValue();
-    if (!v) return;
-    try {
-      await navigator.clipboard.writeText(v);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      /* ignore */
-    }
-  };
-  return (
-    <button
-      onClick={handle}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-    >
-      <Copy size={11} /> {copied ? "Copied" : "Copy"}
-    </button>
-  );
-}
-
-function PasteButton({ onPaste }) {
-  const handle = async () => {
-    try {
-      const v = await navigator.clipboard.readText();
-      onPaste(v || "");
-    } catch {
-      /* ignore */
-    }
-  };
-  return (
-    <button
-      onClick={handle}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-    >
-      <ClipboardPaste size={11} /> Paste
-    </button>
+    <span className="text-[10px] opacity-50 font-mono">
+      {text.length.toLocaleString()} chars · {utf8Length(text).toLocaleString()} bytes{extra ? ` · ${extra}` : ""}
+    </span>
   );
 }
 
 /* ---------- Main component ---------- */
 
 export default function StringJsonViewer() {
-  const [mode, setMode] = useState("string-to-json"); // "string-to-json" | "json-to-string"
-  const [stringInput, setStringInput] = useState("");
-  const [jsonInput, setJsonInput] = useState("");
+  const navigate = useNavigate();
+  const [mode, setMode] = useState("string-to-json");
+  const [inputs, setInputs] = useState({ "string-to-json": "", "json-to-string": "" });
+  const setInput = (m, v) => setInputs((s) => ({ ...s, [m]: v }));
 
-  // JSON → String options
-  const [minify, setMinify] = useState(false);
-  const [escapeSpecial, setEscapeSpecial] = useState(true);
+  // Options
+  const [indent, setIndent] = useState("2");
+  const [minify, setMinify] = useState(true);
+  const [quotes, setQuotes] = useState(true);
+  const [asciiOnly, setAsciiOnly] = useState(false);
+  const indentValue = indent === "tab" ? "\t" : Number(indent);
 
-  const stringToJsonResult = useMemo(() => {
-    if (!stringInput.trim())
-      return { value: "", pretty: "", ok: true, lines: 0 };
+  const toJson = useMemo(
+    () => stringToJson(inputs["string-to-json"], { indent: indentValue }),
+    [inputs, indentValue],
+  );
+
+  const toString = useMemo(() => {
+    const input = inputs["json-to-string"];
+    if (!input.trim()) return null;
     try {
-      const parsed = JSON.parse(stringInput);
-      const pretty = JSON.stringify(parsed, null, 2);
-      const lines = pretty ? pretty.split("\n").length : 0;
-      return { value: parsed, pretty, ok: true, lines };
+      return jsonToString(input, { minify, quotes, asciiOnly, indent: indentValue });
     } catch (e) {
-      return { value: null, pretty: "", ok: false, error: e.message, lines: 0 };
+      return { error: e.message };
     }
-  }, [stringInput]);
+  }, [inputs, minify, quotes, asciiOnly, indentValue]);
 
-  const jsonToStringResult = useMemo(() => {
-    if (!jsonInput.trim())
-      return { value: "", ok: true };
-    try {
-      const parsed = JSON.parse(jsonInput);
-      const value = JSON.stringify(
-        parsed,
-        null,
-        minify ? 0 : 0, // we always emit single-line for the "string" output
-      );
-      // For "JSON → String" the reference shows the stringified form on a single line.
-      // If escapeSpecial is off, we attempt to unescape common characters for display.
-      const display = escapeSpecial
-        ? value
-        : value
-            .replace(/\\n/g, "\n")
-            .replace(/\\t/g, "\t")
-            .replace(/\\"/g, '"')
-            .replace(/\\\\/g, "\\");
-      return { value: display, ok: true };
-    } catch (e) {
-      return { value: "", ok: false, error: e.message };
-    }
-  }, [jsonInput, minify, escapeSpecial]);
+  const isToJson = mode === "string-to-json";
+  const output = isToJson ? toJson?.output ?? "" : toString?.text ?? "";
+  const jsonResult = isToJson && (toJson?.kind === "json" || toJson?.kind === "already-json") ? toJson.output : null;
 
-  /* ---------- Toolbar handlers ---------- */
+  /* ---------- Actions ---------- */
 
-  const handleClear = () => {
-    if (mode === "string-to-json") setStringInput("");
-    else setJsonInput("");
+  const canSwap = isToJson ? !!jsonResult : !!toString?.text;
+  const swap = () => {
+    if (!canSwap) return;
+    const target = isToJson ? "json-to-string" : "string-to-json";
+    setInput(target, output);
+    setMode(target);
   };
-
-  const handleLoadSample = () => {
-    if (mode === "string-to-json") setStringInput(SAMPLE_STRING);
-    else setJsonInput(SAMPLE_JSON);
+  const convertToString = () => {
+    setInput("json-to-string", inputs["string-to-json"]);
+    setMode("json-to-string");
   };
+  const openInExplore = () => navigate("/", { state: { json: jsonResult } });
 
-  const handleSwap = () => {
-    if (mode === "string-to-json") {
-      setJsonInput(stringToJsonResult.pretty || "");
-      setMode("json-to-string");
-    } else {
-      // Try to reconstruct a string from the JSON input
-      if (jsonToStringResult.ok) {
-        setStringInput(JSON.stringify(JSON.parse(jsonInput || "null")));
-        setMode("string-to-json");
-      }
-    }
-  };
+  const lines = jsonResult ? jsonResult.split("\n").length : 0;
 
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)]">
+    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)] text-[var(--text-main)]">
       {/* Header */}
-      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)] bg-[var(--bg-primary)]">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <span
-                className="w-9 h-9 rounded-lg flex items-center justify-center"
-                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent-icon)" }}
-              >
-                <Code2 size={20} />
-              </span>
-              <h1 className="text-2xl font-bold text-[var(--text-main)]">
-                String ⇄ JSON
-              </h1>
-            </div>
-            <p className="text-xs opacity-60">
-              {mode === "string-to-json"
-                ? "Convert a string to JSON."
-                : "Convert a JSON document into a string."}
-            </p>
-          </div>
+      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)]">
+        <div className="flex items-center gap-3 mb-1">
+          <span
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+            style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent-icon)" }}
+          >
+            <Code2 size={20} />
+          </span>
+          <h1 className="text-2xl font-bold">String ⇄ JSON</h1>
         </div>
+        <p className="text-xs opacity-60">{MODES[mode].description} Everything stays in your browser.</p>
       </div>
 
-      {/* Card body */}
       <div className="px-6 py-4">
         <Card>
           <Tabs
@@ -225,193 +122,174 @@ export default function StringJsonViewer() {
           />
 
           {/* Toolbar */}
-          <div className="flex items-center justify-end gap-2 mb-3">
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
-              onClick={handleClear}
-            >
-              <Trash2 size={11} /> Clear
-            </button>
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-              onClick={() => {
-                if (mode === "string-to-json") {
-                  navigator.clipboard.writeText(stringToJsonResult.pretty || "");
-                } else {
-                  navigator.clipboard.writeText(jsonToStringResult.value || "");
-                }
-              }}
-            >
-              <Copy size={11} /> Copy Result
-            </button>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <button className={smallButtonClass} onClick={() => setInput(mode, isToJson ? SAMPLE_STRING : SAMPLE_JSON)}>
+                Load sample
+              </button>
+              <button
+                className={smallButtonClass}
+                onClick={swap}
+                disabled={!canSwap}
+                title={canSwap ? "Use the result as input in the other direction" : "Nothing valid to swap yet"}
+              >
+                <RefreshCcw size={10} /> Swap
+              </button>
+              {jsonResult && (
+                <button className={smallButtonClass} onClick={openInExplore}>
+                  <ExternalLink size={10} /> Open in Explore
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <CopyButton getValue={() => output} label="Copy result" />
+              <button
+                className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={() => setInput(mode, "")}
+                disabled={!inputs[mode]}
+              >
+                <Trash2 size={11} /> Clear
+              </button>
+            </div>
           </div>
 
-          {/* Input + Output grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Input */}
-            <div className="flex flex-col">
+            <div className="flex flex-col min-w-0">
               <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-semibold opacity-70">
-                  Input {mode === "string-to-json" ? "(String)" : "(JSON)"}
-                </label>
-                <PasteButton
-                  onPaste={(v) =>
-                    mode === "string-to-json" ? setStringInput(v) : setJsonInput(v)
-                  }
-                />
+                <span className="text-[11px] font-semibold opacity-70">Input ({isToJson ? "string" : "JSON"})</span>
+                <PasteButton onPaste={(v) => setInput(mode, v)} />
               </div>
               <textarea
-                value={mode === "string-to-json" ? stringInput : jsonInput}
-                onChange={(e) =>
-                  mode === "string-to-json"
-                    ? setStringInput(e.target.value)
-                    : setJsonInput(e.target.value)
-                }
+                value={inputs[mode]}
+                onChange={(e) => setInput(mode, e.target.value)}
                 spellCheck={false}
-                placeholder={
-                  mode === "string-to-json"
-                    ? "Paste a JSON-encoded string…"
-                    : "Paste a JSON document…"
-                }
-                className="w-full h-56 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none focus:ring-2 resize-y"
-                style={{ "--tw-ring-color": "var(--accent-soft, rgba(194, 65, 12, 0.45))" }}
+                placeholder={MODES[mode].placeholder}
+                className={`${textareaClass} focus:ring-2 focus:ring-[var(--accent)]`}
               />
-              <div className="flex items-center justify-between mt-1">
-                <CharCount text={mode === "string-to-json" ? stringInput : jsonInput} />
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleLoadSample}
-                    className="text-[10px] opacity-60 hover:opacity-100 underline cursor-pointer"
-                  >
-                    Load sample
-                  </button>
-                  <button
-                    onClick={handleSwap}
-                    className="flex items-center gap-1 text-[10px] opacity-60 hover:opacity-100 cursor-pointer"
-                  >
-                    <RefreshCcw size={10} /> Swap
-                  </button>
-                </div>
+              <div className="mt-1">
+                <Counter text={inputs[mode]} />
               </div>
             </div>
 
             {/* Output */}
-            <div className="flex flex-col">
-              <label className="text-[11px] font-semibold opacity-70 mb-1">
-                Output {mode === "string-to-json" ? "(JSON)" : "(String)"}
-              </label>
+            <div className="flex flex-col min-w-0">
+              <span className="text-[11px] font-semibold opacity-70 mb-1">
+                {isToJson && toJson?.kind === "text"
+                  ? "Output (text)"
+                  : isToJson && toJson?.kind === "invalid" && toJson.output
+                    ? "Extracted text (not valid JSON)"
+                    : MODES[mode].outputLabel}
+              </span>
               <textarea
                 readOnly
-                value={
-                  mode === "string-to-json"
-                    ? stringToJsonResult.pretty
-                    : jsonToStringResult.value
-                }
-                placeholder={
-                  mode === "string-to-json"
-                    ? "Pretty-printed JSON appears here"
-                    : "JSON-as-string appears here"
-                }
-                className="w-full h-56 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y"
+                value={output}
+                placeholder={isToJson ? "The JSON inside the string appears here" : "The escaped string appears here"}
+                className={textareaClass}
               />
-              <div className="flex items-center justify-between mt-1">
-                {mode === "string-to-json" ? (
-                  <span className="text-[10px] opacity-50 font-mono">
-                    Pretty · {stringToJsonResult.lines} lines
-                  </span>
-                ) : (
-                  <CharCount text={jsonToStringResult.value || ""} />
-                )}
-                <CopyButton
-                  getValue={() =>
-                    mode === "string-to-json"
-                      ? stringToJsonResult.pretty
-                      : jsonToStringResult.value
-                  }
-                />
+              <div className="mt-1">
+                <Counter text={output} extra={lines ? `${lines} lines` : ""} />
               </div>
 
-              {/* Status row */}
-              {mode === "string-to-json" && stringInput && (
-                <div className="mt-3">
-                  {!stringToJsonResult.ok ? (
-                    <div className="flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
-                      <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                      <span>{stringToJsonResult.error}</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-start gap-2 text-xs text-[var(--success)] bg-[var(--success-soft)] border border-[var(--success-border)] rounded-md px-3 py-2">
-                      <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold">Converted successfully</div>
-                        <div className="opacity-70">Valid JSON.</div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {mode === "json-to-string" && jsonInput && !jsonToStringResult.ok && (
-                <div className="mt-3 flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
-                  <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                  <span>{jsonToStringResult.error}</span>
-                </div>
-              )}
+              <div className="mt-3 space-y-2">
+                {isToJson && toJson?.kind === "invalid" && <Note kind="error" title="Can't extract JSON">{toJson.error}</Note>}
+                {isToJson && toJson?.kind === "already-json" && (
+                  <Note kind="info" title="This is already JSON">
+                    It isn't a string, so there's nothing to unwrap; it's shown formatted.{" "}
+                    <button className="underline cursor-pointer" onClick={convertToString}>
+                      Convert it to a string
+                    </button>{" "}
+                    instead?
+                  </Note>
+                )}
+                {isToJson && toJson?.kind === "json" && (
+                  <Note kind="success" title="Extracted JSON">
+                    {toJson.levels === 1 ? "Unwrapped the string." : null}
+                    {toJson.notes.length > 0 && (
+                      <ul className="mt-1 list-disc pl-4">
+                        {toJson.notes.map((n) => (
+                          <li key={n}>{n}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </Note>
+                )}
+                {isToJson && (toJson?.kind === "text" || toJson?.kind === "invalid") && toJson.notes.length > 0 && (
+                  <Note kind="info">
+                    <ul className="list-disc pl-4">
+                      {toJson.notes.map((n) => (
+                        <li key={n}>{n}</li>
+                      ))}
+                    </ul>
+                  </Note>
+                )}
+                {!isToJson && toString?.error && <Note kind="error" title="Not valid JSON">{toString.error}</Note>}
+              </div>
             </div>
           </div>
 
-          {/* Options + Tips row */}
+          {/* Options + info */}
           <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
                 <Settings2 size={12} /> Options
               </h3>
-              {mode === "string-to-json" ? (
-                <p className="text-[11px] opacity-60">
-                  Strings are parsed and pretty-printed with 2-space indentation.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-1.5">
-                  <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={minify}
-                      onChange={(e) => setMinify(e.target.checked)}
-                      className="accent-[var(--accent)]"
-                    />
-                    Minify JSON
+              <div className="flex flex-col gap-2 text-xs">
+                {(isToJson || !minify) && (
+                  <label className="flex items-center gap-2">
+                    <span className="opacity-70 w-16">Indent</span>
+                    <select value={indent} onChange={(e) => setIndent(e.target.value)} className={fieldClass}>
+                      <option value="2">2 spaces</option>
+                      <option value="4">4 spaces</option>
+                      <option value="tab">Tab</option>
+                    </select>
                   </label>
-                  <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={escapeSpecial}
-                      onChange={(e) => setEscapeSpecial(e.target.checked)}
-                      className="accent-[var(--accent)]"
-                    />
-                    Escape special characters
-                  </label>
-                </div>
-              )}
+                )}
+                {!isToJson && (
+                  <>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={minify} onChange={(e) => setMinify(e.target.checked)} className="accent-[var(--accent)]" />
+                      Minify first (one line; otherwise line breaks become \n)
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={quotes} onChange={(e) => setQuotes(e.target.checked)} className="accent-[var(--accent)]" />
+                      Include the outer quotes
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={asciiOnly} onChange={(e) => setAsciiOnly(e.target.checked)} className="accent-[var(--accent)]" />
+                      ASCII only (write é as é)
+                    </label>
+                  </>
+                )}
+                <p className="text-[11px] opacity-60">Numbers and strings are kept exactly as written.</p>
+              </div>
             </div>
             <div
-              className="rounded-md p-3 text-xs leading-relaxed"
+              className="rounded-md p-3 text-xs leading-relaxed self-start"
               style={{
-                background: "var(--accent-soft, rgba(194, 65, 12, 0.08))",
-                border: "1px solid var(--accent-border, rgba(194, 65, 12, 0.30))",
-                color: "var(--text-main)",
+                background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)",
               }}
             >
               <div className="flex items-start gap-2">
-                <Lightbulb size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
+                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
                 <div>
                   <div className="font-semibold mb-1" style={{ color: "var(--accent)" }}>
-                    Tips
+                    {isToJson ? "What it accepts" : "When to use it"}
                   </div>
-                  <ul className="list-disc pl-4 space-y-0.5 opacity-90">
-                    <li>Supports escaped JSON strings</li>
-                    <li>Automatically validates JSON</li>
-                    <li>Use JSON → String to convert back</li>
-                  </ul>
+                  {isToJson ? (
+                    <ul className="opacity-80 space-y-0.5">
+                      <li className="flex gap-1.5"><ArrowRight size={11} className="mt-0.5 flex-shrink-0" /> Quoted strings: <code className="font-mono">"{'{\\"a\\":1}'}"</code></li>
+                      <li className="flex gap-1.5"><ArrowRight size={11} className="mt-0.5 flex-shrink-0" /> Escapes without quotes: <code className="font-mono">{'{\\"a\\":1}'}</code></li>
+                      <li className="flex gap-1.5"><ArrowRight size={11} className="mt-0.5 flex-shrink-0" /> Single-quoted: <code className="font-mono">{`'{"a":1}'`}</code></li>
+                      <li className="flex gap-1.5"><ArrowRight size={11} className="mt-0.5 flex-shrink-0" /> JSON escaped more than once</li>
+                    </ul>
+                  ) : (
+                    <div className="opacity-80">
+                      To put JSON inside a JSON string field, a code string literal, an environment variable or a
+                      message queue payload. The result reads back with String → JSON.
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
