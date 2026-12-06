@@ -1,3 +1,172 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Custom variables for our multiple themes */
+:root {
+  --bg-primary: #ffffff;
+  --bg-secondary: #fbfaf8;
+  --bg-tertiary: #f5f3ef;
+  --text-main: #2b2b2b;
+  --text-muted: #6b7280;
+  --accent: #c2410c;
+  --border-color: #e6e3dd;
+}
+
+[data-theme="dark"] {
+  --bg-primary: #0f172a;
+  --bg-secondary: #1e293b;
+  --bg-tertiary: #334155;
+  --text-main: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent: #c2410c; /* same as light: dark mode keeps the brand colour */
+  --border-color: #334155;
+}
+
+[data-theme="forest"] {
+  --bg-primary: #064e3b;
+  --bg-secondary: #065f46;
+  --bg-tertiary: #047857;
+  --text-main: #ecfdf5;
+  --text-muted: #a7f3d0;
+  --accent: #10b981;
+  --border-color: #065f46;
+}
+
+[data-theme="aurora"] {
+  --bg-primary: #1e1b4b;
+  --bg-secondary: #312e81;
+  --bg-tertiary: #4338ca;
+  --text-main: #e0e7ff;
+  --text-muted: #c7d2fe;
+  --accent: #818cf8;
+  --border-color: #3730a3;
+}
+
+[data-theme="mint"] {
+  --bg-primary: #f0fdfa;
+  --bg-secondary: #ccfbf1;
+  --bg-tertiary: #99f6e4;
+  --text-main: #134e4a;
+  --text-muted: #5eead4;
+  --accent: #0d9488;
+  --border-color: #99f6e4;
+}
+
+[data-theme="sunset"] {
+  --bg-primary: #fff7ed;
+  --bg-secondary: #ffedd5;
+  --bg-tertiary: #fed7aa;
+  --text-main: #7c2d12;
+  --text-muted: #fb923c;
+  --accent: #ea580c;
+  --border-color: #fed7aa;
+}
+
+/* Icon colour for tool logos and info icons: the accent in light themes,
+   a light tint of it in dark themes so icons stand out on dark backgrounds. */
+:root {
+  --accent-icon: var(--accent);
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --accent-icon: #fdba74;
+}
+
+/* Status colours (errors, success, warnings, info). Use these instead of
+   fixed Tailwind colours so messages stay readable on dark backgrounds. */
+:root {
+  color-scheme: light;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --danger-muted: #fee2e2;
+  --danger-strong: #fecaca;
+  --danger-border: #fecaca;
+  --success: #15803d;
+  --success-soft: #f0fdf4;
+  --success-border: #bbf7d0;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --warning-muted: #fef3c7;
+  --warning-border: #fde68a;
+  --info: #1d4ed8;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  color-scheme: dark; /* native scrollbars, selects and checkboxes */
+  --danger: #fca5a5;
+  --danger-soft: rgb(239 68 68 / 0.12);
+  --danger-muted: rgb(239 68 68 / 0.2);
+  --danger-strong: rgb(239 68 68 / 0.32);
+  --danger-border: rgb(239 68 68 / 0.4);
+  --success: #86efac;
+  --success-soft: rgb(34 197 94 / 0.12);
+  --success-border: rgb(34 197 94 / 0.4);
+  --warning: #fcd34d;
+  --warning-soft: rgb(245 158 11 / 0.12);
+  --warning-muted: rgb(245 158 11 / 0.2);
+  --warning-border: rgb(245 158 11 / 0.4);
+  --info: #93c5fd;
+}
+
+/* JWT segment colours (header / payload / signature).
+   Header follows the theme accent; payload and signature are fixed hues
+   tuned per light / dark background so all three stay distinct and readable. */
+:root {
+  --jwt-header: var(--accent);
+  --jwt-payload: #7c3aed;
+  --jwt-signature: #0369a1;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --jwt-payload: #c4b5fd;
+  --jwt-signature: #7dd3fc;
+}
+
+[data-theme="aurora"] {
+  /* aurora's accent is already violet; move the payload to pink */
+  --jwt-payload: #f9a8d4;
+}
+
+/* JSON value colours for the Explore tree view */
+:root {
+  --json-key: var(--accent);
+  --json-string: #15803d;
+  --json-number: #1d4ed8;
+  --json-literal: #7c3aed;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --json-string: #86efac;
+  --json-number: #93c5fd;
+  --json-literal: #f0abfc;
+}
+
+/* Explore: briefly highlight text changed by "Repair JSON" */
+.json-repair-highlight {
+  background: rgba(250, 204, 21, 0.45);
+  border-radius: 2px;
+}
+.json-repair-removed {
+  border-left: 2px solid #dc2626;
+  margin-left: -1px;
+}
+
+/* Diff page: JSON-mode change highlights (Monaco decorations) */
+.jd-added { background: rgba(34, 197, 94, 0.22); }
+.jd-removed { background: rgba(239, 68, 68, 0.22); }
+.jd-changed { background: rgba(245, 158, 11, 0.28); }
+.jd-moved { background: rgba(59, 130, 246, 0.22); }
+.jd-added-gutter, .jd-removed-gutter, .jd-changed-gutter, .jd-moved-gutter { width: 3px !important; margin-left: 3px; }
+.jd-added-gutter { background: #22c55e; }
+.jd-removed-gutter { background: #ef4444; }
+.jd-changed-gutter { background: #f59e0b; }
+.jd-moved-gutter { background: #3b82f6; }

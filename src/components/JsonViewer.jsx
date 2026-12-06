@@ -1,705 +1,489 @@
-import { useState, useRef, useEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Upload,
+  FileText,
+  CheckCircle,
+  Type,
+  Minimize,
+  Copy,
+  Download,
+  Trash2,
+  Wrench,
+  Code2,
+  ListTree,
+} from "lucide-react";
 import Editor from "@monaco-editor/react";
-import * as monaco from "monaco-editor";
-import { jsonrepair } from "jsonrepair";
-import "../app.css";
-import { diffChars } from "diff";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import ContextPanel from "./ContextPanel";
+import JsonTreeView from "./JsonTreeView";
+import SaveFileDialog from "./SaveFileDialog";
+import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
+import { analyzeJson, printJson, searchIndex, repairJson } from "../utils/jsonTools";
+import { downloadText } from "../utils/fileName";
+
+/* ---------- Settings ---------- */
+
+const SESSION_KEY = "jsonport:explore:text"; // sessionStorage: this tab only
+const PREFS_KEY = "jsonport:explore:prefs"; // localStorage: UI preferences only, never content
+const LARGE_FILE_BYTES = 5 * 1024 * 1024;
+
+const SAMPLE = {
+  users: [
+    { id: 1, name: "Alice", email: "alice@example.com", roles: ["admin", "editor"], active: true },
+    { id: 2, name: "Bob", email: "bob@example.com", roles: ["viewer"], active: false },
+  ],
+  total: 2,
+};
+
+function loadPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+/** `value`, updated only after it has stopped changing for `delay` ms. */
+function useDebouncedValue(value, delay) {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setDebounced(value), delay);
+    return () => clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}
+
+/**
+ * JsonViewer: the Explore tool. A Monaco editor (or a tree view) with a
+ * collapsible right panel for search, validation, repairs, stats and options.
+ *
+ * All parsing goes through utils/jsonTools.js, which works on the original
+ * text, so Format / Minify never change numbers, key order or duplicates.
+ */
 export default function JsonViewer() {
+  const { theme } = useTheme();
+  const [prefs, setPrefs] = useState(() => ({
+    indent: 2,
+    sortKeys: false,
+    remember: true,
+    panelCollapsed: false,
+    ...loadPrefs(),
+  }));
 
-  const [jsonText, setJsonText] = useState("");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [results, setResults] = useState([]);
-  const [jsonIndex, setJsonIndex] = useState([]);
-  const [errorMessage, setErrorMessage] = useState("");
-  const [jsonStatus, setJsonStatus] = useState("unknown");
-  const [repairChanges, setRepairChanges] = useState([]);
-const [panelMode, setPanelMode] = useState("search"); 
-// "search" | "repairs"
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Another tool can hand JSON over with navigate("/", { state: { json } })
+  const handedOver = typeof location.state?.json === "string" ? location.state.json : null;
 
-const navigate = useNavigate();
-  const MAX_SIZE = 5 * 1024 * 1024; // 5MB  
-  const [stats, setStats] = useState({
-    objects:0,
-    arrays:0,
-    depth:0
-  });
-
-
-  useEffect(()=>{
-
-    if(!searchTerm){
-      setResults([]);
-      return;
-    }
-  
-    const term = searchTerm.toLowerCase();
-  
-    const matches = jsonIndex.filter(item =>
-      item.pathLower.includes(term) ||
-      item.valueLower.includes(term)
-    );
-  
-    setPanelMode("search");
-    setResults(matches);
-  
-  },[searchTerm]);
-  const editorRef = useRef(null);
-
-  function handleEditorDidMount(editor) {
-    editorRef.current = editor;
-  }
-
-  /* ---------- JSON Stats ---------- */
-
-  const computeStats = (json) => {
-
-    let objects = 0;
-    let arrays = 0;
-    let maxDepth = 0;
-
-    function traverse(obj, depth = 1){
-
-      maxDepth = Math.max(maxDepth, depth);
-
-      if(Array.isArray(obj)){
-        arrays++;
-        obj.forEach(v=>traverse(v,depth+1));
-      }
-      else if(typeof obj === "object" && obj !== null){
-        objects++;
-        Object.values(obj).forEach(v=>traverse(v,depth+1));
-      }
-
-    }
-
-    traverse(json);
-
-    setStats({
-      objects,
-      arrays,
-      depth:maxDepth
-    });
-
-  };
-
-  /* ---------- Build JSON Index ---------- */
-
-  const buildIndex = (json) => {
-
-    const index = [];
-
-    function traverse(obj,path=""){
-
-      if(Array.isArray(obj)){
-
-        obj.forEach((item,i)=>{
-          traverse(item,`${path}[${i}]`);
-        });
-
-      }
-      else if(typeof obj === "object" && obj !== null){
-
-        Object.entries(obj).forEach(([key,value])=>{
-
-          const newPath = path ? `${path}.${key}` : key;
-
-          index.push({
-            path:newPath,
-            value:value,
-            pathLower:newPath.toLowerCase(),
-            valueLower:String(value).toLowerCase()
-          });
-
-          traverse(value,newPath);
-
-        });
-
-      }
-
-    }
-
-    traverse(json);
-
-    setJsonIndex(index);
-
-  };
-
-  /* ---------- Validate ---------- */
-
-  const handleValidate = () => {
-
-    const editor = editorRef.current;
-    if (!editor) return;
-
-    const model = editor.getModel();
-    if (!model) return;
-
+  const [jsonText, setJsonText] = useState(() => {
+    if (handedOver !== null) return handedOver;
+    if (!prefs.remember) return "";
     try {
-
-      const parsed = JSON.parse(jsonText);
-
-      setErrorMessage("JSON validated");
-      setJsonStatus("valid");
-
-      monaco.editor.setModelMarkers(model,"json",[]);
-
-      computeStats(parsed);
-      buildIndex(parsed);
-
-    } catch (err) {
-
-      setErrorMessage(err.message);
-      setJsonStatus("invalid");
-
-      const match = err.message.match(/position\s(\d+)/i);
-      if(!match) return;
-
-      const pos = parseInt(match[1],10);
-
-      const position = model.getPositionAt(pos);
-
-      const line = position.lineNumber;
-      const column = position.column;
-
-      monaco.editor.setModelMarkers(model,"json",[{
-        startLineNumber:line,
-        startColumn:column,
-        endLineNumber:line,
-        endColumn:column+1,
-        message:err.message,
-        severity:monaco.MarkerSeverity.Error
-      }]);
-
-      editor.setPosition({
-        lineNumber:line,
-        column:column
-      });
-
-      editor.revealLineInCenter(line);
-      editor.focus();
-
+      return sessionStorage.getItem(SESSION_KEY) ?? "";
+    } catch {
+      return "";
     }
-  };
+  });
+  const [searchTerm, setSearchTerm] = useState("");
+  const [viewMode, setViewMode] = useState("code"); // "code" | "tree"
+  const [repairs, setRepairs] = useState(null); // changes from the last repair, or null
+  const [flash, setFlash] = useState(null); // { kind: "ok" | "error" | "warn", text }
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [fileName, setFileName] = useState("data");
+  const [dragging, setDragging] = useState(false);
 
-  /* ---------- Repair JSON ---------- */
+  const editorRef = useRef(null);
+  const monacoRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const flashTimer = useRef(null);
 
-  const goToRepair = (line, column) => {
+  /* ---------- Analysis (debounced; longer pause for big documents) ---------- */
 
+  const checkedText = useDebouncedValue(jsonText, jsonText.length > 1_000_000 ? 600 : 250);
+  const analysis = useMemo(() => analyzeJson(checkedText), [checkedText]);
+  const checking = checkedText !== jsonText;
+  const searchResult = useMemo(() => searchIndex(analysis.index, searchTerm), [analysis, searchTerm]);
+
+  /* ---------- Persistence ---------- */
+
+  // Drop the handed-over JSON from history so a reload shows the saved text instead
+  useEffect(() => {
+    if (handedOver !== null) navigate(location.pathname, { replace: true, state: null });
+    // run once on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }, [prefs]);
+
+  useEffect(() => {
+    try {
+      if (prefs.remember) sessionStorage.setItem(SESSION_KEY, checkedText);
+      else sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      /* quota exceeded: keep working without persistence */
+    }
+  }, [checkedText, prefs.remember]);
+
+  const updatePref = (key, value) => setPrefs((p) => ({ ...p, [key]: value }));
+
+  /* ---------- Repair highlights ---------- */
+
+  useEffect(() => {
     const editor = editorRef.current;
-    if(!editor) return;
-  
-    editor.setPosition({
-      lineNumber: line,
-      column: column
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!repairs || !model || !monaco) return undefined;
+    const decorations = repairs.map((c) => {
+      const start = model.getPositionAt(c.offset);
+      const end = model.getPositionAt(c.offset + Math.max(c.length, 1));
+      return {
+        range: new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column),
+        options: { inlineClassName: c.type === "removed" ? "json-repair-removed" : "json-repair-highlight" },
+      };
     });
-  
-    editor.revealLineInCenter(line);
-    editor.focus();
-  
-  };
-  const handleRepair = () => {
-
-    try{
-  
-      const original = jsonText;
-  
-      const repaired = repairJson(original);
-  
-      const repairs = computeRepairChanges(original, repaired);
-  
-      const parsed = JSON.parse(repaired);
-  
-      const formatted = JSON.stringify(parsed,null,2);
-  
-      setJsonText(formatted);
-  
-      setRepairChanges(repairs);
-  
-      setPanelMode("repairs");
-  
-      setJsonStatus("valid");
-      setErrorMessage("✔ JSON repaired successfully");
-  
-      computeStats(parsed);
-      buildIndex(parsed);
-  
-      // highlight the repaired parts
-      highlightRepairs(original, repaired);
-  
-    }
-    catch(err){
-      setErrorMessage("⚠ Could not repair this JSON");
-    }
-  
-  };
-
-  function repairJson(input){
-
-    return jsonrepair(input);
-  
-  }
-
-  const computeRepairChanges = (original, repaired) => {
-
-    const editor = editorRef.current;
-    if (!editor) return [];
-  
-    const model = editor.getModel();
-    if (!model) return [];
-  
-    const changes = diffChars(original, repaired);
-  
-    const repairs = [];
-    let pointer = 0;
-    let previousRemoved = null;
-  
-    changes.forEach(part => {
-  
-      // Handle removed text
-      if (part.removed) {
-        previousRemoved = part;
-        return;
-      }
-  
-      // Handle added text
-      if (part.added) {
-  
-        const pos = model.getPositionAt(pointer);
-  
-        // Replace operation
-        if (previousRemoved) {
-          repairs.push({
-            line: pos.lineNumber,
-            column: pos.column,
-            type: "replace",
-            before: previousRemoved.value,
-            after: part.value
-          });
-  
-          previousRemoved = null;
-        }
-        else {
-          repairs.push({
-            line: pos.lineNumber,
-            column: pos.column,
-            type: "added",
-            text: part.value
-          });
-        }
-      }
-  
-      // Advance pointer only if text exists in repaired output
-      if (!part.removed) {
-        pointer += part.value.length;
-      }
-  
-    });
-  
-    return repairs.filter(r =>
-      (r.text && r.text.trim().length > 0) ||
-      (r.before && r.before.trim().length > 0)
-    );
-  };
-  const highlightRepairs = (original, repaired) => {
-
-    const editor = editorRef.current;
-    if(!editor) return;
-  
-    const model = editor.getModel();
-    if(!model) return;
-  
-    const changes = diffChars(original, repaired);
-  
-    let pointer = 0;
-  
-    const decorations = [];
-  
-    changes.forEach(part => {
-  
-      if(part.added){
-  
-        const start = model.getPositionAt(pointer);
-        const end = model.getPositionAt(pointer + part.value.length);
-  
-        decorations.push({
-          range:new monaco.Range(
-            start.lineNumber,
-            start.column,
-            end.lineNumber,
-            end.column
-          ),
-          options:{
-            inlineClassName:"json-repair-highlight"
-          }
-        });
-  
-      }
-  
-      if(!part.removed){
-        pointer += part.value.length;
-      }
-  
-    });
-  
-    const ids = editor.deltaDecorations([], decorations);
-  
-    // Remove highlight after 5 seconds
-    setTimeout(()=>{
-      editor.deltaDecorations(ids, []);
-    },5000);
-  
-  };
-  /* ---------- Format ---------- */
-
-  const handleFormat = () => {
-
-    try{
-
-      const parsed = JSON.parse(jsonText);
-
-      setJsonText(JSON.stringify(parsed,null,2));
-      setErrorMessage("");
-      setJsonStatus("valid");
-
-      computeStats(parsed);
-      buildIndex(parsed);
-
-    }
-    catch(err){
-      setErrorMessage(err.message);
-      setJsonStatus("invalid");
-    }
-
-  };
-
-  /* ---------- Minify ---------- */
-
-  const handleMinify = () => {
-
-    try{
-
-      const parsed = JSON.parse(jsonText);
-
-      setJsonText(JSON.stringify(parsed));
-      setErrorMessage("");
-      setJsonStatus("valid");
-
-      computeStats(parsed);
-      buildIndex(parsed);
-
-    }
-    catch(err){
-      setErrorMessage(err.message);
-      setJsonStatus("invalid");
-    }
-
-  };
-
-  /* ---------- Copy ---------- */
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(jsonText);
-  };
-
-  /* ---------- Copy JSON Path ---------- */
-
-  const copyPath = (path) => {
-    navigator.clipboard.writeText(path);
-  };
-
-  /* ---------- Download ---------- */
-
-  const handleDownload = () => {
-
-    try{
-
-      JSON.parse(jsonText);
-
-      const blob = new Blob([jsonText],{type:"application/json"});
-
-      const url = URL.createObjectURL(blob);
-
-      const a = document.createElement("a");
-
-      a.href = url;
-      a.download = "data.json";
-
-      document.body.appendChild(a);
-
-      a.click();
-
-      document.body.removeChild(a);
-
-      URL.revokeObjectURL(url);
-
-    }
-    catch{
-      setErrorMessage("Fix JSON before downloading");
-    }
-
-  };
-
-  /* ---------- Clear ---------- */
-
-  const handleClear = ()=>{
-    setJsonText("");
-    setResults([]);
-    setJsonIndex([]);
-    setErrorMessage("");
-    setJsonStatus("unknown");
-  };
-
-  /* ---------- Upload ---------- */
-
-  const handleUpload = (event)=>{
-
-    const file = event.target.files[0];
-    if(!file) return;
-  
-    const reader = new FileReader();
-  
-    reader.onload = (e)=>{
-  
-      const text = e.target.result;
-  
-      setJsonText(text);
-      setJsonStatus("unknown");
-      setErrorMessage("");
-      setResults([]);
-      setJsonIndex([]);
-  
+    const collection = editor.createDecorationsCollection(decorations);
+    const id = setTimeout(() => collection.clear(), 6000);
+    return () => {
+      clearTimeout(id);
+      collection.clear();
     };
-  
+  }, [repairs]);
+
+  /* ---------- Helpers ---------- */
+
+  const showFlash = (kind, text) => {
+    clearTimeout(flashTimer.current);
+    setFlash({ kind, text });
+    flashTimer.current = setTimeout(() => setFlash(null), kind === "error" ? 5000 : 2500);
+  };
+
+  /** Select `length` characters at `offset` in the editor and scroll them into view. */
+  const selectInEditor = (offset, length = 0) => {
+    const run = () => {
+      const editor = editorRef.current;
+      const monaco = monacoRef.current;
+      const model = editor?.getModel();
+      if (!model || !monaco) return;
+      const start = model.getPositionAt(offset);
+      const end = model.getPositionAt(offset + length);
+      const range = new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column);
+      editor.setSelection(range);
+      editor.revealRangeInCenter(range);
+      editor.focus();
+    };
+    if (viewMode !== "code") {
+      setViewMode("code");
+      requestAnimationFrame(run); // wait for the editor to be visible and laid out
+    } else {
+      run();
+    }
+  };
+
+  const copyText = async (text, what) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showFlash("ok", `${what} copied to clipboard.`);
+    } catch {
+      showFlash("error", "Couldn't copy: clipboard access was blocked by the browser.");
+    }
+  };
+
+  const setText = (text) => {
+    setJsonText(text);
+    setRepairs(null);
+  };
+
+  const loadFile = (file) => {
+    if (!file) return;
+    if (file.size > LARGE_FILE_BYTES) {
+      showFlash("warn", `Large file (${(file.size / 1024 / 1024).toFixed(1)} MB): editing and checking may be slow.`);
+    }
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      setText(String(e.target.result ?? ""));
+      setFileName(file.name.replace(/\.json$/i, "") || "data");
+    };
+    reader.onerror = () => showFlash("error", `Couldn't read ${file.name}.`);
     reader.readAsText(file);
-  
-    // Important: reset input so same file can be uploaded again
+  };
+
+  /* ---------- Toolbar actions ---------- */
+
+  const handleUpload = (event) => {
+    loadFile(event.target.files?.[0]);
     event.target.value = "";
   };
 
-  /* ---------- Load Sample ---------- */
+  const handleLoadSample = () => setText(JSON.stringify(SAMPLE, null, 2));
 
-  const handleLoadSample = ()=>{
-
-    const sample = {
-      users:[
-        {id:1,name:"Alice",email:"alice@example.com"},
-        {id:2,name:"Bob",email:"bob@example.com"}
-      ]
-    };
-
-    const formatted = JSON.stringify(sample,null,2);
-
-    setJsonText(formatted);
-    setJsonStatus("valid");
-
-    computeStats(sample);
-    buildIndex(sample);
-
+  /** Check right away (no debounce); jump to the first problem if any. */
+  const handleValidate = () => {
+    const now = analyzeJson(jsonText);
+    if (now.status === "valid") {
+      showFlash("ok", now.duplicates.length ? "Valid JSON, but it has duplicate keys." : "Valid JSON.");
+    } else if (now.status === "empty") {
+      showFlash("warn", "Nothing to validate yet.");
+    } else {
+      updatePref("panelCollapsed", false);
+      const first = now.errors[0];
+      selectInEditor(first.offset, Math.max(first.length, 1));
+      showFlash("error", `${first.message} (line ${first.line}, column ${first.column}).`);
+    }
   };
 
-  /* ---------- Fast Search ---------- */
+  const reprint = (indent, label) => {
+    try {
+      setText(printJson(jsonText, { indent, sortKeys: indent !== "" && prefs.sortKeys }));
+    } catch (e) {
+      updatePref("panelCollapsed", false);
+      showFlash("error", `Can't ${label}: ${e.message}`);
+    }
+  };
 
-  const handleSearch = ()=>{
+  const handleRepair = () => {
+    try {
+      const { text, changes } = repairJson(jsonText);
+      setJsonText(text);
+      setRepairs(changes);
+      updatePref("panelCollapsed", false);
+      showFlash("ok", `Repaired ${changes.length} issue${changes.length === 1 ? "" : "s"}. Changes are highlighted.`);
+    } catch (e) {
+      showFlash("error", `Couldn't repair this JSON: ${e.message}`);
+    }
+  };
 
-    if(jsonStatus !== "valid"){
-      setErrorMessage("Validate JSON before searching");
+  const handleDownload = () => {
+    const now = analyzeJson(jsonText);
+    if (now.status !== "valid") {
+      showFlash("error", "Fix the JSON before downloading (or use Repair).");
       return;
     }
-  
-    if(!searchTerm){
-      setResults([]);
-      return;setTimeout
-    }
-  
-    // switch panel to search results
-    setPanelMode("search");
-  
-    const term = searchTerm.toLowerCase();
-  
-    const matches = jsonIndex.filter(item =>
-      item.pathLower.includes(term) ||
-      item.valueLower.includes(term)
-    );
-  
-    setPanelMode("search");
-    setResults(matches);
-  
+    setSaveDialogOpen(true);
   };
 
+  const confirmDownload = (name) => {
+    downloadText(jsonText, name, "application/json");
+    setFileName(name.replace(/\.json$/i, ""));
+    setSaveDialogOpen(false);
+    showFlash("ok", `Downloaded ${name}.`);
+  };
+
+  const handleClear = () => {
+    setText("");
+    setSearchTerm("");
+  };
+
+  /* ---------- Drag & drop ---------- */
+
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const dropHandlers = {
+    // Capture phase so Monaco never receives the file drop
+    onDragOverCapture: (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(true);
+    },
+    onDragLeaveCapture: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+    },
+    onDropCapture: (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDragging(false);
+      loadFile(e.dataTransfer.files[0]);
+    },
+  };
+
+  /* ---------- Render ---------- */
+
+  const btn =
+    "flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer";
+  const iconBtn =
+    "flex items-center p-1.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer";
+  const flashColors = {
+    ok: "bg-[var(--success-soft)] text-[var(--success)]",
+    error: "bg-[var(--danger-soft)] text-[var(--danger)]",
+    warn: "bg-[var(--warning-soft)] text-[var(--warning)]",
+  };
+  const treeReady = analysis.status === "valid" && !checking;
+
   return (
-
-    <div className="app-container">
-
-
-<div className="header">
-
-  <div className="header-left">
-    ⚓ JSONPort
-    <div className="subtitle">
-      Explore • Validate • Transform JSON
-    </div>
-  </div>
-
-  <div className="header-nav">
-    <button className="btn" onClick={()=>navigate("/")}>
-      Viewer
-    </button>
-
-    <button className="btn" onClick={()=>navigate("/diff")}>
-      Diff
-    </button>
-  </div>
-
-</div>
-
-      <div className="toolbar">
-
-        <label className="btn upload-btn">
-          ⬆ Upload JSON
-          <input type="file" accept=".json" onChange={handleUpload} hidden/>
-        </label>
-
-        <button className="btn" onClick={handleLoadSample}>Load Sample</button>
-
-        <button className="btn btn-primary" onClick={handleValidate}>Validate</button>
-
-        {jsonStatus !== "valid" && (
-          <button className="btn" onClick={handleRepair}>
-            Repair JSON
-          </button>
-        )}
-
-        <button className="btn" onClick={handleFormat}>Format</button>
-
-        <button className="btn" onClick={handleMinify}>Minify</button>
-
-        <button className="btn" onClick={handleCopy}>Copy</button>
-
-        <button className="btn" onClick={handleDownload}>Download</button>
-
-        <button className="btn" onClick={handleClear}>Clear</button>
-
-        <input
-          className="search-input"
-          placeholder="Search JSON..."
-          value={searchTerm}
-          onChange={(e)=>setSearchTerm(e.target.value)}
-        />
-
-        <button className="btn" onClick={handleSearch}>Find</button>
-
-      </div>
-
-      {errorMessage && (
-        <div className={`error-bar ${jsonStatus === "valid" ? "success" : ""}`}>
-          {jsonStatus === "valid" ? "✔" : "⚠"} {errorMessage}
-        </div>
-      )}
-
-      <div className="main">
-
-        <div className="editor-panel">
-
-        <div className="panel-header">
-  JSON • {(jsonText.length/1024).toFixed(2)} KB • {jsonText.split("\n").length} lines
-  • {stats.objects} objects • {stats.arrays} arrays • depth {stats.depth}
-</div>
-
-          <div className="panel-content">
-
-            <Editor
-              height="100%"
-              defaultLanguage="json"
-              theme="vs"
-              value={jsonText}
-              onMount={handleEditorDidMount}
-              onChange={(value)=>{
-                setJsonText(value || "");
-                setJsonStatus("unknown");
-                setErrorMessage("");
-              }}
-              options={{
-                minimap:{enabled:false},
-                fontSize:14,
-                automaticLayout:true,
-                wordWrap:"on"
-              }}
-            />
-
+    <div className="flex h-full w-full overflow-hidden">
+      <div className="flex-1 flex flex-col overflow-hidden min-w-0">
+        {/* Toolbar */}
+        <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-main)]">
+          <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto">
+            <input ref={fileInputRef} type="file" className="hidden" accept=".json,application/json,.txt" onChange={handleUpload} />
+            <button className={btn} onClick={() => fileInputRef.current?.click()}>
+              <Upload size={14} /> <span>Upload</span>
+            </button>
+            <button className={btn} onClick={handleLoadSample}>
+              <FileText size={14} /> <span>Sample</span>
+            </button>
+            <button
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap bg-[var(--accent)] text-white hover:opacity-90 transition-all cursor-pointer"
+              onClick={handleValidate}
+            >
+              <CheckCircle size={14} /> <span>Validate</span>
+            </button>
+            {analysis.status === "invalid" && (
+              <button className={btn} onClick={handleRepair}>
+                <Wrench size={14} /> <span>Repair</span>
+              </button>
+            )}
+            <button className={btn} onClick={() => reprint(prefs.indent, "format")} title="Format (keeps numbers and key order exactly)">
+              <Type size={14} /> <span>Format</span>
+            </button>
+            <button className={btn} onClick={() => reprint("", "minify")}>
+              <Minimize size={14} /> <span>Minify</span>
+            </button>
+            <span className="w-px h-5 bg-[var(--border-color)] mx-0.5" aria-hidden="true" />
+            <button className={iconBtn} onClick={() => jsonText && copyText(jsonText, "JSON")} title="Copy JSON" aria-label="Copy JSON">
+              <Copy size={14} />
+            </button>
+            <button className={iconBtn} onClick={handleDownload} title="Download JSON" aria-label="Download JSON">
+              <Download size={14} />
+            </button>
+            <button
+              className="flex items-center p-1.5 rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
+              onClick={handleClear}
+              title="Clear"
+              aria-label="Clear"
+            >
+              <Trash2 size={14} />
+            </button>
           </div>
 
+          {/* Code / Tree toggle */}
+          <div className="flex items-center gap-1 bg-[var(--bg-secondary)] p-1 rounded-lg border border-[var(--border-color)] flex-shrink-0">
+            {[
+              ["code", "Code", Code2],
+              ["tree", "Tree", ListTree],
+            ].map(([id, label, icon]) => {
+              const Icon = icon;
+              return (
+              <button
+                key={id}
+                onClick={() => setViewMode(id)}
+                className={`flex items-center gap-1 px-3 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                  viewMode === id
+                    ? "bg-[var(--bg-primary)] text-[var(--text-main)] shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
+                }`}
+              >
+                <Icon size={12} /> {label}
+              </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="viewer-panel">
+        {flash && (
+          <div role="status" className={`px-4 py-2 text-xs border-b border-[var(--border-color)] ${flashColors[flash.kind]}`}>
+            {flash.text}
+          </div>
+        )}
 
-        <div className="panel-header">
+        {/* Editor / tree */}
+        <div className="flex-1 relative min-h-0" {...dropHandlers}>
+          {/* The editor stays mounted in tree view so undo history and cursor survive */}
+          <div className={`absolute inset-0 ${viewMode === "code" ? "" : "invisible"}`}>
+            <Editor
+              beforeMount={defineMonacoThemes}
+              height="100%"
+              defaultLanguage="json"
+              theme={monacoThemeFor(theme)}
+              value={jsonText}
+              onChange={(v) => setText(v ?? "")}
+              onMount={(editor, monaco) => {
+                editorRef.current = editor;
+                monacoRef.current = monaco;
+              }}
+              options={{
+                minimap: { enabled: false },
+                fontSize: 14,
+                wordWrap: "on",
+                automaticLayout: true,
+                dropIntoEditor: { enabled: false },
+              }}
+            />
+          </div>
 
-{panelMode === "search" ? "Search Results" : "Repair Changes"}
+          {viewMode === "tree" && (
+            <div className="absolute inset-0">
+              {treeReady ? (
+                <JsonTreeView
+                  text={checkedText}
+                  tree={analysis.tree}
+                  onShowInCode={(row) => selectInEditor(row.keyOffset ?? row.offset, row.keyOffset === null ? row.length : 0)}
+                  onCopyPath={(path) => copyText(path || "(root)", "Path")}
+                />
+              ) : (
+                <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)] bg-[var(--bg-primary)]">
+                  {analysis.status === "empty"
+                    ? "Paste, upload or drop JSON to see the tree."
+                    : checking
+                      ? "Checking…"
+                      : "Fix the problems in the panel to see the tree."}
+                </div>
+              )}
+            </div>
+          )}
 
-<span className="result-count">
-  {panelMode === "search"
-    ? `${results.length} matches`
-    : `${repairChanges.length} repairs`
-  }
-</span>
-
-</div>
-
-<div className="results-list">
-
-{panelMode === "search" && results.map((r,index)=>(
-
-  <div key={index} className="result-item">
-
-    <div className="result-meta">
-      {r.path}
-
-      <span
-        className="copy-path"
-        onClick={()=>copyPath(r.path)}
-      >
-        📋
-      </span>
-    </div>
-
-    <div className="result-code">
-      {JSON.stringify(r.value)}
-    </div>
-
-  </div>
-
-))}
-
-{panelMode === "repairs" && repairChanges.map((r,index)=>(
-
-  <div
-    key={index}
-    className="result-item"
-    onClick={()=>goToRepair(r.line,r.column)}
-  >
-
-    <div className="result-meta">
-      Line {r.line}
-    </div>
-
-    <div className="result-code">
-  {r.type === "added" && `Added → ${r.text}`}
-  {r.type === "removed" && `Removed → ${r.text}`}
-  {r.type === "replace" && `Replaced → ${r.before} with ${r.after}`}
-</div>
-
-  </div>
-
-))}
-
-</div>
-
+          {dragging && (
+            <div
+              className="absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-[var(--accent)] pointer-events-none"
+              style={{ background: "color-mix(in srgb, var(--bg-primary) 85%, transparent)" }}
+            >
+              <div className="flex flex-col items-center gap-2 text-[var(--accent)]">
+                <Upload size={28} />
+                <span className="text-sm font-semibold">Drop a JSON file to open it</span>
+              </div>
+            </div>
+          )}
         </div>
-
       </div>
 
-    </div>
+      <ContextPanel
+        collapsed={prefs.panelCollapsed}
+        onToggleCollapsed={() => updatePref("panelCollapsed", !prefs.panelCollapsed)}
+        analysis={analysis}
+        checking={checking}
+        searchTerm={searchTerm}
+        onSearchTermChange={setSearchTerm}
+        searchResult={searchResult}
+        onResultClick={(m) =>
+          m.on === "key" && m.entry.keyOffset !== null
+            ? selectInEditor(m.entry.keyOffset, m.entry.keyLength)
+            : selectInEditor(m.entry.valueOffset, m.entry.valueLength)
+        }
+        onCopyPath={(path) => copyText(path, "Path")}
+        onProblemClick={(p) => selectInEditor(p.offset, Math.max(p.length, 1))}
+        onRepair={handleRepair}
+        repairs={repairs}
+        onRepairClick={(c) => selectInEditor(c.offset, c.length)}
+        onDismissRepairs={() => setRepairs(null)}
+        indent={prefs.indent}
+        onIndentChange={(v) => updatePref("indent", v)}
+        sortKeys={prefs.sortKeys}
+        onSortKeysChange={(v) => updatePref("sortKeys", v)}
+        remember={prefs.remember}
+        onRememberChange={(v) => updatePref("remember", v)}
+      />
 
+      {saveDialogOpen && (
+        <SaveFileDialog
+          title="Download JSON"
+          extension="json"
+          defaultName={fileName}
+          onConfirm={confirmDownload}
+          onCancel={() => setSaveDialogOpen(false)}
+        />
+      )}
+    </div>
   );
 }
