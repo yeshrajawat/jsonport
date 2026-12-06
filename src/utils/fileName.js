@@ -17,8 +17,8 @@ export function toFileName(raw, ext) {
   return base ? `${base}.${ext}` : "";
 }
 
-/** Save text as a file through a temporary download link. */
-export function downloadText(content, fileName, mimeType) {
+/** Save text or bytes (string, Uint8Array or Blob) as a file through a temporary download link. */
+export function downloadData(content, fileName, mimeType) {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -29,3 +29,6 @@ export function downloadText(content, fileName, mimeType) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+/** @deprecated name kept for existing callers; same as downloadData */
+export const downloadText = downloadData;

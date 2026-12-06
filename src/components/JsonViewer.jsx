@@ -13,6 +13,7 @@ import {
   ListTree,
 } from "lucide-react";
 import Editor from "@monaco-editor/react";
+import { useLocation, useNavigate } from "react-router-dom";
 import ContextPanel from "./ContextPanel";
 import JsonTreeView from "./JsonTreeView";
 import SaveFileDialog from "./SaveFileDialog";
@@ -70,7 +71,13 @@ export default function JsonViewer() {
     ...loadPrefs(),
   }));
 
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Another tool can hand JSON over with navigate("/", { state: { json } })
+  const handedOver = typeof location.state?.json === "string" ? location.state.json : null;
+
   const [jsonText, setJsonText] = useState(() => {
+    if (handedOver !== null) return handedOver;
     if (!prefs.remember) return "";
     try {
       return sessionStorage.getItem(SESSION_KEY) ?? "";
@@ -99,6 +106,13 @@ export default function JsonViewer() {
   const searchResult = useMemo(() => searchIndex(analysis.index, searchTerm), [analysis, searchTerm]);
 
   /* ---------- Persistence ---------- */
+
+  // Drop the handed-over JSON from history so a reload shows the saved text instead
+  useEffect(() => {
+    if (handedOver !== null) navigate(location.pathname, { replace: true, state: null });
+    // run once on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));

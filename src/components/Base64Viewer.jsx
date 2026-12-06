@@ -1,244 +1,227 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Lock, Trash2, Settings2, RefreshCcw, Upload, FileUp, X, Download, ExternalLink, Info } from "lucide-react";
+import { Card, Tabs, CopyButton, PasteButton, Note, smallButtonClass } from "./ui";
+import SaveFileDialog from "./SaveFileDialog";
 import {
-  Lock,
-  Copy,
-  Trash2,
-  ClipboardPaste,
-  CheckCircle2,
-  AlertTriangle,
-  Info,
-  Settings2,
-  RefreshCcw,
-} from "lucide-react";
+  textToBytes,
+  bytesToText,
+  encodeBytes,
+  toDataUri,
+  decodeBase64Input,
+  detectFileType,
+  isSvgText,
+  hexDump,
+  formatBytes,
+  utf8Length,
+} from "../utils/base64";
+import { printJson } from "../utils/jsonTools";
+import { downloadData } from "../utils/fileName";
 
-/* ---------- Helpers ---------- */
+/* ---------- Constants ---------- */
 
-const SAMPLE_TEXT = "Hello, JSONPort!";
-const SAMPLE_BASE64 = "SGVsbG8sIEpTT05Qb3J0IQ==";
+const SAMPLE_TEXT = "Hello, JSONPort! 👋";
+const SAMPLE_BASE64 = encodeBytes(textToBytes('{"tool":"JSONPort","encoded":true,"tags":["base64","json"]}'));
+// Textareas get slow with huge strings; show this much and say so
+const DISPLAY_LIMIT = 1_000_000;
+const LARGE_FILE_BYTES = 20 * 1024 * 1024;
 
-function binaryStringToBytes(bin) {
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) & 0xff;
-  return bytes;
-}
+const fieldClass =
+  "px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)] disabled:opacity-50";
+const textareaClass =
+  "w-full h-44 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y";
 
-function encodeBase64(text, encoding) {
-  if (text == null) return "";
-  const bytes =
-    encoding === "utf-8"
-      ? new TextEncoder().encode(String(text))
-      : (() => {
-          // Latin1 fallback: treat each char code point as a byte
-          const s = String(text);
-          const out = new Uint8Array(s.length);
-          for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i) & 0xff;
-          return out;
-        })();
-  let bin = "";
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin);
-}
+const clip = (s) => (s.length > DISPLAY_LIMIT ? s.slice(0, DISPLAY_LIMIT) : s);
 
-function decodeBase64(b64, encoding) {
-  const clean = (b64 || "").replace(/\s+/g, "");
-  if (!clean) return { ok: true, value: "" };
-  // Pad to multiple of 4
-  const padded = clean + "=".repeat((4 - (clean.length % 4)) % 4);
-  let bin;
-  try {
-    bin = atob(padded);
-  } catch {
-    return { ok: false, error: "Input is not valid Base64." };
-  }
-  const bytes = binaryStringToBytes(bin);
-  const value =
-    encoding === "utf-8"
-      ? new TextDecoder("utf-8", { fatal: false }).decode(bytes)
-      : (() => {
-          let s = "";
-          for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-          return s;
-        })();
-  return { ok: true, value };
-}
-
-function tryAutoDetectBase64(input) {
-  if (!input) return false;
-  const cleaned = input.replace(/\s+/g, "");
-  if (!cleaned) return false;
-  if (!/^[A-Za-z0-9+/=_-]+$/.test(cleaned)) return false;
-  // Reject if it looks like plain text (too many printable ASCII letters in a row)
-  // — heuristic: must have at least one character that is uncommon in prose
-  // (digit, +, /, =, -, _) or the padding `=`.
-  if (!/[+/=_-]/.test(cleaned)) return false;
-  // Reject very short strings
-  if (cleaned.length < 4) return false;
-  return true;
-}
-
-/* ---------- Small UI primitives ---------- */
-
-function Card({ children, className = "" }) {
-  return (
-    <div
-      className={`rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-function Tabs({ tabs, value, onChange }) {
-  return (
-    <div className="flex gap-1 border-b border-[var(--border-color)] -mx-4 px-4 mb-4">
-      {tabs.map((t) => {
-        const active = t.id === value;
-        return (
-          <button
-            key={t.id}
-            onClick={() => onChange(t.id)}
-            className={`relative px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-              active
-                ? "text-[var(--accent)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-            }`}
-          >
-            {t.label}
-            {active && (
-              <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-[var(--accent)]" />
-            )}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function CharCount({ text }) {
-  return (
-    <span className="text-[10px] opacity-50 font-mono">
-      {text.length} characters
-    </span>
-  );
-}
-
-function CopyButton({ getValue, label = "Copy" }) {
-  const [copied, setCopied] = useState(false);
-  const handleCopy = async () => {
-    const v = getValue();
-    if (!v) return;
-    try {
-      await navigator.clipboard.writeText(v);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      /* ignore */
-    }
-  };
-  return (
-    <button
-      onClick={handleCopy}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-      title="Copy"
-    >
-      <Copy size={11} />
-      {copied ? "Copied" : label}
-    </button>
-  );
-}
-
-function PasteButton({ onPaste }) {
-  const handle = async () => {
-    try {
-      const v = await navigator.clipboard.readText();
-      onPaste(v || "");
-    } catch {
-      /* ignore */
-    }
-  };
-  return (
-    <button
-      onClick={handle}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-      title="Paste from clipboard"
-    >
-      <ClipboardPaste size={11} />
-      Paste
-    </button>
-  );
+function Counter({ children }) {
+  return <span className="text-[10px] opacity-50 font-mono">{children}</span>;
 }
 
 /* ---------- Main component ---------- */
 
 export default function Base64Viewer() {
+  const navigate = useNavigate();
   const [mode, setMode] = useState("encode"); // "encode" | "decode"
+
+  // Encode
+  const [source, setSource] = useState("text"); // "text" | "file"
   const [encodeInput, setEncodeInput] = useState("");
+  const [file, setFile] = useState(null); // { name, size, type, bytes }
+  const [charset, setCharset] = useState("utf-8");
+  const [variant, setVariant] = useState("standard");
+  const [wrap, setWrap] = useState(false);
+  const [asDataUri, setAsDataUri] = useState(false);
+
+  // Decode
   const [decodeInput, setDecodeInput] = useState("");
-  const [encoding, setEncoding] = useState("utf-8");
-  const [autoDetect, setAutoDetect] = useState(true);
+  const [prettyJson, setPrettyJson] = useState(true);
 
-  const encodedOutput = useMemo(() => {
-    if (!encodeInput) return { value: "", ok: true };
+  const [dialog, setDialog] = useState(null); // { title, extension, defaultName, content, mime }
+  const [fileError, setFileError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef(null);
+
+  /* ---------- Encode ---------- */
+
+  const encoded = useMemo(() => {
     try {
-      return { value: encodeBase64(encodeInput, encoding), ok: true };
+      let bytes;
+      let mime;
+      if (source === "file") {
+        if (!file) return { value: "" };
+        bytes = file.bytes;
+        mime = file.type || detectFileType(bytes)?.mime || "application/octet-stream";
+      } else {
+        if (!encodeInput) return { value: "" };
+        bytes = textToBytes(encodeInput, charset);
+        mime = `text/plain;charset=${charset === "utf-8" ? "utf-8" : "iso-8859-1"}`;
+      }
+      const value = asDataUri ? toDataUri(bytes, mime) : encodeBytes(bytes, { variant, wrap });
+      return { value, inputBytes: bytes.length };
     } catch (e) {
-      return { value: "", ok: false, error: e.message };
+      return { value: "", error: e.message };
     }
-  }, [encodeInput, encoding]);
+  }, [source, file, encodeInput, charset, variant, wrap, asDataUri]);
 
-  const decodedOutput = useMemo(() => {
-    if (!decodeInput) return { value: "", ok: true, autoDetected: false };
-    // If auto-detect is on, also try to detect on every change; otherwise pass-through
-    if (autoDetect && !tryAutoDetectBase64(decodeInput)) {
-      return { value: "", ok: true, autoDetected: false, hint: "Awaiting valid Base64 input" };
+  /* ---------- Decode ---------- */
+
+  const decoded = useMemo(() => {
+    if (!decodeInput.trim()) return null;
+    try {
+      const r = decodeBase64Input(decodeInput);
+      const { isText, text } = bytesToText(r.bytes, charset);
+      let type = detectFileType(r.bytes);
+      if (!type && isText && isSvgText(text)) type = { mime: "image/svg+xml", ext: "svg", label: "SVG image" };
+      let json = null;
+      if (isText && /^\s*[[{]/.test(text)) {
+        try {
+          json = printJson(text, { indent: 2 });
+        } catch {
+          /* not JSON after all */
+        }
+      }
+      return { ...r, isText, text, type, json };
+    } catch (e) {
+      return { error: e.message };
     }
-    const res = decodeBase64(decodeInput, encoding);
-    return { ...res, autoDetected: autoDetect };
-  }, [decodeInput, encoding, autoDetect]);
+  }, [decodeInput, charset]);
 
-  /* ---------- Toolbar handlers ---------- */
+  const decodedText = decoded?.isText ? (prettyJson && decoded.json ? decoded.json : decoded.text) : "";
+  const imageMime =
+    decoded?.bytes && (decoded.type?.mime.startsWith("image/") ? decoded.type.mime : decoded.dataUriMime?.startsWith("image/") ? decoded.dataUriMime : null);
+
+  /* ---------- Files ---------- */
+
+  const loadFile = (f) => {
+    if (!f) return;
+    setFileError("");
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      setFile({ name: f.name, size: f.size, type: f.type, bytes: new Uint8Array(e.target.result) });
+      setSource("file");
+      setMode("encode");
+    };
+    reader.onerror = () => setFileError(`Couldn't read ${f.name}.`);
+    reader.readAsArrayBuffer(f);
+  };
+
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+  const dropHandlers = {
+    onDragOver: (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(true);
+    },
+    onDragLeave: (e) => {
+      if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false);
+    },
+    onDrop: (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      setDragging(false);
+      loadFile(e.dataTransfer.files[0]);
+    },
+  };
+
+  /* ---------- Toolbar ---------- */
 
   const handleClear = () => {
-    if (mode === "encode") setEncodeInput("");
-    else setDecodeInput("");
+    if (mode === "encode") {
+      setEncodeInput("");
+      setFile(null);
+      setSource("text");
+      setFileError("");
+    } else {
+      setDecodeInput("");
+    }
   };
 
   const handleLoadSample = () => {
-    if (mode === "encode") setEncodeInput(SAMPLE_TEXT);
-    else setDecodeInput(SAMPLE_BASE64);
+    if (mode === "encode") {
+      setSource("text");
+      setEncodeInput(SAMPLE_TEXT);
+    } else {
+      setDecodeInput(SAMPLE_BASE64);
+    }
   };
 
+  const canSwap = mode === "encode" ? !!encoded.value : !!decoded?.isText;
   const handleSwap = () => {
     if (mode === "encode") {
-      setDecodeInput(encodedOutput.value || "");
+      setDecodeInput(encoded.value);
       setMode("decode");
-    } else {
-      setEncodeInput(decodedOutput.value || "");
+    } else if (decoded?.isText) {
+      setSource("text");
+      setEncodeInput(decoded.text);
       setMode("encode");
     }
   };
 
+  const baseName = (file?.name || "data").replace(/\.[^.]+$/, "");
+
+  const openDownload = () => {
+    if (mode === "encode") {
+      if (!encoded.value) return;
+      setDialog({
+        title: "Download Base64",
+        extension: "txt",
+        defaultName: source === "file" ? `${baseName}-base64` : "base64",
+        content: encoded.value,
+        mime: "text/plain;charset=utf-8",
+      });
+    } else if (decoded?.bytes) {
+      const ext = decoded.isText ? (decoded.json ? "json" : decoded.type?.ext ?? "txt") : decoded.type?.ext ?? "bin";
+      setDialog({
+        title: "Download decoded file",
+        extension: ext,
+        defaultName: "decoded",
+        content: decoded.isText && prettyJson && decoded.json ? decoded.json : decoded.bytes,
+        mime: decoded.type?.mime ?? (decoded.isText ? "text/plain;charset=utf-8" : "application/octet-stream"),
+      });
+    }
+  };
+
+  /* ---------- Render ---------- */
+
+  const encodeInputText = mode === "encode" ? encodeInput : decodeInput;
+  const outputValue = mode === "encode" ? encoded.value : decodedText;
+
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)]">
+    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)] text-[var(--text-main)]">
       {/* Header */}
-      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)] bg-[var(--bg-primary)]">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <span
-                className="w-9 h-9 rounded-lg flex items-center justify-center"
-                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent)" }}
-              >
-                <Lock size={20} />
-              </span>
-              <h1 className="text-2xl font-bold text-[var(--text-main)]">Base64</h1>
-            </div>
-            <p className="text-xs opacity-60">Encode and decode Base64 strings.</p>
-          </div>
+      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)]">
+        <div className="flex items-center gap-3 mb-1">
+          <span
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+            style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent)" }}
+          >
+            <Lock size={20} />
+          </span>
+          <h1 className="text-2xl font-bold">Base64</h1>
         </div>
+        <p className="text-xs opacity-60">Encode and decode Base64 text and files. Everything stays in your browser.</p>
       </div>
 
-      {/* Card body */}
       <div className="px-6 py-4">
         <Card>
           <Tabs
@@ -250,176 +233,284 @@ export default function Base64Viewer() {
             onChange={setMode}
           />
 
-          {/* Toolbar (per the reference) */}
-          <div className="flex items-center justify-end gap-2 mb-3">
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
-              onClick={handleClear}
-            >
-              <Trash2 size={11} /> Clear
-            </button>
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-              onClick={() => {
-                if (mode === "encode") {
-                  navigator.clipboard.writeText(encodedOutput.value || "");
-                } else {
-                  navigator.clipboard.writeText(decodedOutput.value || "");
-                }
-              }}
-            >
-              <Copy size={11} /> Copy Result
-            </button>
+          {/* Toolbar */}
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <button className={smallButtonClass} onClick={handleLoadSample}>
+                Load sample
+              </button>
+              <button
+                className={smallButtonClass}
+                onClick={handleSwap}
+                disabled={!canSwap}
+                title={canSwap ? "Use the result as input in the other direction" : mode === "decode" ? "Only text results can be swapped" : "Nothing to swap yet"}
+              >
+                <RefreshCcw size={10} /> Swap
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <CopyButton getValue={() => outputValue} label="Copy result" />
+              <button className={smallButtonClass} onClick={openDownload} disabled={mode === "encode" ? !encoded.value : !decoded?.bytes}>
+                <Download size={11} /> Download
+              </button>
+              <button
+                className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
+                onClick={handleClear}
+              >
+                <Trash2 size={11} /> Clear
+              </button>
+            </div>
           </div>
 
-          {/* Input + Output grid */}
+          {/* Input + Output */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Input */}
-            <div className="flex flex-col">
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-semibold opacity-70">
-                  Input{mode === "decode" ? " (Base64)" : ""}
-                </label>
-                <PasteButton
-                  onPaste={(v) => (mode === "encode" ? setEncodeInput(v) : setDecodeInput(v))}
-                />
-              </div>
-              <textarea
-                value={mode === "encode" ? encodeInput : decodeInput}
-                onChange={(e) =>
-                  mode === "encode" ? setEncodeInput(e.target.value) : setDecodeInput(e.target.value)
-                }
-                spellCheck={false}
-                placeholder={mode === "encode" ? "Type or paste text to encode…" : "Paste Base64 to decode…"}
-                className="w-full h-44 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none focus:ring-2 resize-y"
-                style={{ "--tw-ring-color": "var(--accent-soft, rgba(194, 65, 12, 0.45))" }}
-              />
-              <div className="flex items-center justify-between mt-1">
-                <CharCount text={mode === "encode" ? encodeInput : decodeInput} />
+            {/* ---------- Input ---------- */}
+            <div className="flex flex-col min-w-0 relative" {...dropHandlers}>
+              <div className="flex items-center justify-between mb-1 gap-2">
                 <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleLoadSample}
-                    className="text-[10px] opacity-60 hover:opacity-100 underline cursor-pointer"
-                    title="Load sample"
-                  >
-                    Load sample
-                  </button>
-                  <button
-                    onClick={handleSwap}
-                    className="flex items-center gap-1 text-[10px] opacity-60 hover:opacity-100 cursor-pointer"
-                    title="Swap to the other direction"
-                  >
-                    <RefreshCcw size={10} /> Swap
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Output */}
-            <div className="flex flex-col">
-              <label className="text-[11px] font-semibold opacity-70 mb-1">
-                Output{mode === "encode" ? " (Base64)" : " (Decoded)"}
-              </label>
-              <textarea
-                readOnly
-                value={
-                  mode === "encode"
-                    ? encodedOutput.value
-                    : decodedOutput.ok
-                    ? decodedOutput.value
-                    : ""
-                }
-                placeholder={mode === "encode" ? "Encoded result appears here" : "Decoded result appears here"}
-                className="w-full h-44 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y"
-              />
-              <div className="flex items-center justify-between mt-1">
-                <CharCount
-                  text={
-                    mode === "encode"
-                      ? encodedOutput.value
-                      : decodedOutput.ok
-                      ? decodedOutput.value
-                      : ""
-                  }
-                />
-                <CopyButton
-                  getValue={() =>
-                    mode === "encode" ? encodedOutput.value : decodedOutput.value
-                  }
-                />
-              </div>
-
-              {/* Status row */}
-              {mode === "decode" && decodeInput && (
-                <div className="mt-3">
-                  {!decodedOutput.ok ? (
-                    <div className="flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                      <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                      <span>{decodedOutput.error}</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-start gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
-                      <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0" />
-                      <div>
-                        <div className="font-semibold">Decoded successfully</div>
-                        <div className="opacity-70">
-                          {autoDetect && decodedOutput.autoDetected
-                            ? "Auto-detected Base64 input."
-                            : "The decoded content is plain text."}
-                        </div>
-                      </div>
+                  <span className="text-[11px] font-semibold opacity-70">Input{mode === "decode" ? " (Base64)" : ""}</span>
+                  {mode === "encode" && (
+                    <div className="flex rounded-md border border-[var(--border-color)] overflow-hidden text-[10px]">
+                      {[
+                        ["text", "Text"],
+                        ["file", "File"],
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          onClick={() => setSource(id)}
+                          className={`px-2 py-0.5 cursor-pointer ${
+                            source === id ? "bg-[var(--accent)] text-white" : "bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)]"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   )}
                 </div>
+                {!(mode === "encode" && source === "file") && (
+                  <PasteButton onPaste={(v) => (mode === "encode" ? setEncodeInput(v) : setDecodeInput(v))} />
+                )}
+              </div>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                className="hidden"
+                onChange={(e) => {
+                  loadFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+
+              {mode === "encode" && source === "file" ? (
+                <div className="h-44 rounded-md border-2 border-dashed border-[var(--border-color)] bg-[var(--bg-primary)] flex flex-col items-center justify-center gap-2 text-center px-4">
+                  {file ? (
+                    <>
+                      <FileUp size={22} className="text-[var(--accent)]" />
+                      <div className="text-xs font-semibold break-all">{file.name}</div>
+                      <div className="text-[10px] opacity-60">
+                        {formatBytes(file.size)} · {file.type || detectFileType(file.bytes)?.label || "unknown type"}
+                      </div>
+                      {file.size > LARGE_FILE_BYTES && (
+                        <div className="text-[10px] text-amber-700">Large file: the output will be about {formatBytes(Math.ceil(file.size / 3) * 4)}.</div>
+                      )}
+                      <div className="flex gap-2">
+                        <button className={smallButtonClass} onClick={() => fileInputRef.current?.click()}>
+                          Choose another
+                        </button>
+                        <button className={smallButtonClass} onClick={() => setFile(null)}>
+                          <X size={10} /> Remove
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={22} className="opacity-40" />
+                      <div className="text-xs opacity-70">Drop a file here to encode it</div>
+                      <button className={smallButtonClass} onClick={() => fileInputRef.current?.click()}>
+                        Choose file
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <textarea
+                  value={encodeInputText}
+                  onChange={(e) => (mode === "encode" ? setEncodeInput(e.target.value) : setDecodeInput(e.target.value))}
+                  spellCheck={false}
+                  placeholder={
+                    mode === "encode"
+                      ? "Type or paste text to encode… (or drop a file)"
+                      : "Paste Base64, Base64URL or a data: URI to decode…"
+                  }
+                  className={`${textareaClass} focus:ring-2 focus:ring-[var(--accent)]`}
+                />
               )}
+
+              {dragging && (
+                <div
+                  className="absolute inset-0 z-10 rounded-md border-2 border-dashed border-[var(--accent)] flex items-center justify-center text-xs font-semibold text-[var(--accent)] pointer-events-none"
+                  style={{ background: "color-mix(in srgb, var(--bg-primary) 85%, transparent)" }}
+                >
+                  Drop to encode this file
+                </div>
+              )}
+
+              <div className="flex items-center justify-between mt-1">
+                <Counter>
+                  {mode === "encode" && source === "file"
+                    ? file
+                      ? `${file.size.toLocaleString()} bytes`
+                      : ""
+                    : `${encodeInputText.length.toLocaleString()} chars${
+                        mode === "encode" && encodeInput ? ` · ${(encoded.inputBytes ?? utf8Length(encodeInput)).toLocaleString()} bytes` : ""
+                      }`}
+                </Counter>
+              </div>
+              {fileError && <div className="mt-2"><Note kind="error">{fileError}</Note></div>}
+            </div>
+
+            {/* ---------- Output ---------- */}
+            <div className="flex flex-col min-w-0">
+              <div className="flex items-center justify-between mb-1 gap-2">
+                <span className="text-[11px] font-semibold opacity-70">
+                  Output{mode === "encode" ? (asDataUri ? " (data: URI)" : variant === "url" ? " (Base64URL)" : " (Base64)") : " (Decoded)"}
+                </span>
+                {mode === "decode" && decoded?.json && (
+                  <button className={smallButtonClass} onClick={() => navigate("/", { state: { json: decoded.json } })}>
+                    <ExternalLink size={10} /> Open in Explore
+                  </button>
+                )}
+              </div>
+
+              {mode === "decode" && decoded?.bytes && !decoded.isText ? (
+                /* Binary result */
+                <div className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] p-3 flex flex-col gap-3 min-h-44">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold">{decoded.type?.label ?? "Binary data"}</div>
+                      <div className="text-[10px] opacity-60">
+                        {formatBytes(decoded.bytes.length)}
+                        {decoded.type ? ` · ${decoded.type.mime}` : " · not readable as text"}
+                      </div>
+                    </div>
+                    <button className={smallButtonClass} onClick={openDownload}>
+                      <Download size={11} /> Download file
+                    </button>
+                  </div>
+                  {imageMime && (
+                    <img
+                      src={`data:${imageMime};base64,${encodeBytes(decoded.bytes)}`}
+                      alt="Decoded image preview"
+                      className="min-w-12 min-h-12 max-h-48 max-w-full object-contain [image-rendering:pixelated] self-start rounded border border-[var(--border-color)] bg-[repeating-conic-gradient(#e5e7eb_0%_25%,transparent_0%_50%)] bg-[length:16px_16px]"
+                    />
+                  )}
+                  <pre className="m-0 text-[10px] leading-4 font-mono overflow-x-auto opacity-80">{hexDump(decoded.bytes)}</pre>
+                  {decoded.bytes.length > 256 && <div className="text-[10px] opacity-50">Showing the first 256 bytes.</div>}
+                </div>
+              ) : (
+                <textarea
+                  readOnly
+                  value={clip(outputValue)}
+                  placeholder={mode === "encode" ? "Encoded result appears here" : "Decoded result appears here"}
+                  className={textareaClass}
+                />
+              )}
+
+              <div className="flex items-center justify-between mt-1">
+                <Counter>
+                  {outputValue
+                    ? `${outputValue.length.toLocaleString()} chars${
+                        mode === "decode" && decoded?.bytes ? ` · ${decoded.bytes.length.toLocaleString()} bytes` : ""
+                      }`
+                    : ""}
+                </Counter>
+                {outputValue.length > DISPLAY_LIMIT && (
+                  <span className="text-[10px] text-amber-700">Showing the first 1,000,000 characters; Copy and Download include everything.</span>
+                )}
+              </div>
+
+              {/* Status */}
+              <div className="mt-3 space-y-2">
+                {mode === "encode" && encoded.error && <Note kind="error">{encoded.error}</Note>}
+                {mode === "decode" && decoded?.error && <Note kind="error" title="Can't decode">{decoded.error}</Note>}
+                {mode === "decode" && decoded?.bytes && (
+                  <Note kind="success" title={decoded.bytes.length === 0 ? "Decoded: empty" : "Decoded successfully"}>
+                    {decoded.isText
+                      ? `${decoded.bytes.length.toLocaleString()} bytes of ${charset === "utf-8" ? "UTF-8" : "Latin-1"} text${decoded.json ? ", valid JSON" : ""}.`
+                      : decoded.type
+                        ? `${decoded.type.label}.`
+                        : "Binary data: it isn't valid text, so it's shown as bytes. Download it to open it."}
+                    {decoded.notes.length > 0 && (
+                      <ul className="mt-1 list-disc pl-4">
+                        {decoded.notes.map((n) => (
+                          <li key={n}>{n}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </Note>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Options + info row */}
+          {/* Options + info */}
           <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
                 <Settings2 size={12} /> Options
               </h3>
-              <div className="flex items-center gap-2 text-xs mb-2">
-                <span className="opacity-70 w-20">Encoding:</span>
-                <select
-                  value={encoding}
-                  onChange={(e) => setEncoding(e.target.value)}
-                  className="px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                >
-                  <option value="utf-8">UTF-8</option>
-                  <option value="latin1">Latin-1</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2 text-xs">
-                <span className="opacity-70 w-20">Variant:</span>
-                <select
-                  value="rfc4648"
-                  onChange={() => {}}
-                  className="px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                >
-                  <option value="rfc4648">Base64 (RFC 4648)</option>
-                </select>
-              </div>
-              {mode === "decode" && (
-                <label className="flex items-center gap-2 text-xs mt-3 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={autoDetect}
-                    onChange={(e) => setAutoDetect(e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  Auto-detect Base64URL
+              <div className="flex flex-col gap-2 text-xs">
+                <label className="flex items-center gap-2">
+                  <span className="opacity-70 w-24">{mode === "encode" ? "Text encoding" : "Show text as"}</span>
+                  <select
+                    value={charset}
+                    onChange={(e) => setCharset(e.target.value)}
+                    disabled={mode === "encode" && source === "file"}
+                    className={fieldClass}
+                  >
+                    <option value="utf-8">UTF-8</option>
+                    <option value="latin1">Latin-1 (ISO-8859-1)</option>
+                  </select>
                 </label>
-              )}
+                {mode === "encode" && (
+                  <>
+                    <label className="flex items-center gap-2">
+                      <span className="opacity-70 w-24">Alphabet</span>
+                      <select value={variant} onChange={(e) => setVariant(e.target.value)} disabled={asDataUri} className={fieldClass}>
+                        <option value="standard">Standard (+ / and = padding)</option>
+                        <option value="url">URL-safe (- _ and no padding)</option>
+                      </select>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={wrap} disabled={asDataUri} onChange={(e) => setWrap(e.target.checked)} className="accent-[var(--accent)]" />
+                      Wrap lines at 76 characters (email / MIME)
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={asDataUri} onChange={(e) => setAsDataUri(e.target.checked)} className="accent-[var(--accent)]" />
+                      Output as a data: URI (for HTML / CSS)
+                    </label>
+                  </>
+                )}
+                {mode === "decode" && (
+                  <>
+                    <label className="flex items-center gap-2 cursor-pointer select-none">
+                      <input type="checkbox" checked={prettyJson} onChange={(e) => setPrettyJson(e.target.checked)} className="accent-[var(--accent)]" />
+                      Pretty-print decoded JSON
+                    </label>
+                    <p className="text-[11px] opacity-60">
+                      Standard Base64, Base64URL, missing padding, line breaks and data: URIs are all accepted.
+                    </p>
+                  </>
+                )}
+              </div>
             </div>
             <div
-              className="rounded-md p-3 text-xs leading-relaxed"
+              className="rounded-md p-3 text-xs leading-relaxed self-start"
               style={{
-                background: "var(--accent-soft, rgba(194, 65, 12, 0.08))",
-                border: "1px solid var(--accent-border, rgba(194, 65, 12, 0.30))",
-                color: "var(--text-main)",
+                background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+                border: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)",
               }}
             >
               <div className="flex items-start gap-2">
@@ -429,8 +520,9 @@ export default function Base64Viewer() {
                     What is Base64?
                   </div>
                   <div className="opacity-80">
-                    Base64 is a way to encode binary data into ASCII characters so it
-                    can be transmitted over text-based protocols.
+                    A way to write any bytes (text, images, files) using only 64 safe characters, so they can travel
+                    through text-only places like JSON, URLs, emails and HTML. It is encoding, not encryption: anyone can
+                    decode it.
                   </div>
                 </div>
               </div>
@@ -438,6 +530,19 @@ export default function Base64Viewer() {
           </div>
         </Card>
       </div>
+
+      {dialog && (
+        <SaveFileDialog
+          title={dialog.title}
+          extension={dialog.extension}
+          defaultName={dialog.defaultName}
+          onConfirm={(name) => {
+            downloadData(dialog.content, name, dialog.mime);
+            setDialog(null);
+          }}
+          onCancel={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }
