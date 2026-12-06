@@ -1,11 +1,12 @@
 # JSONPort v2 — Specification (as built)
 
-> Status: describes branch `v2.0` at commit `8ffca1c` ("add new features", 2026-08-21); the UI calls this **v2.1.0**.
-> Source of truth: every file under `src/` (read in full), `package.json`, `package-lock.json`, git history
-> (`master..v2.0`: `cf99470` v2 → `21f50c2` CSV → `8d8e919` JWT → `8ffca1c` new features), the in-app Changelog,
-> and the HLD/LLD docs (not changed on this branch).
-> Confidence tags on design decisions: **direct** (someone wrote the reason down), **supported** (several sources agree),
+> Status: describes branch `v2.0` at commit `19efaba` (2026-12-06); the UI calls this **v2.2.0**.
+> Source of truth: the code under `src/`, `package.json`, the 200 unit tests in `src/utils/*.test.js`, the in-app
+> Docs and Changelog, and the git history `master..v2.0`. Every tool was also run in Chrome (headless) while it was
+> built; the examples in §5 come from those runs and from the tests.
+> Confidence tags on decisions: **direct** (someone wrote or said the reason), **supported** (several sources agree),
 > **inferred** (my reading, hedged), **unknown** (looked, found nothing).
+> Replaces the earlier spec of `8ffca1c` (v2.1.0). The defects listed there are fixed unless §8 says otherwise.
 
 ---
 
@@ -13,231 +14,246 @@
 
 **In general terms:** a browser-only developer toolbox. You paste or load data, and each tool checks, converts or decodes it.
 
-**Here:** v2 turns JSONPort from a single JSON viewer (master) into a **multi-tool app** with a shared layout:
-a top header, a collapsible left navigation rail grouped by category, and a main area that changes with the route.
-There is still no backend: every tool runs in the browser tab.
+**Here:** JSONPort is a multi-tool app with one shared layout: a header (brand, Docs, Changelog, theme switch),
+a collapsible left navigation rail grouped by category, the active tool in the middle, and a footer. There is no
+backend: every tool runs in the browser tab and nothing is uploaded.
 
-| Group (rail)     | Route          | Component                | One-line purpose                                              |
-|------------------|----------------|--------------------------|---------------------------------------------------------------|
-| Explore          | `/`            | `JsonViewer.jsx`         | Edit, validate, format/minify, line search, stats             |
-| Explore          | `/diff`        | `JsonDiffViewer.jsx`     | Line-by-line text diff of two JSON inputs (same as master)    |
-| Convert          | `/csv`         | `JsonToCsvViewer.jsx`    | JSON → CSV with flattening, delimiter, BOM, grid preview      |
-| Decode & Encode  | `/base64`      | `Base64Viewer.jsx`       | Base64 encode/decode, UTF-8 or Latin-1                        |
-| Decode & Encode  | `/url`         | `UrlViewer.jsx`          | URL encode/decode + URL-parts inspector                       |
-| Decode & Encode  | `/string-json` | `StringJsonViewer.jsx`   | Parse a string to pretty JSON / JSON to one line              |
-| Security         | `/jwt`         | `JwtDecoder.jsx`         | Decode a JWT's header, payload, signature, status, claims     |
-| Header links     | `/docs`        | `Docs.jsx`               | Static "Getting Started" page                                 |
-| Header links     | `/changelog`   | `Changelog.jsx`          | Static release notes (hard-coded)                             |
+| Group (rail)     | Route          | Component              | Logic module(s)                         | One-line purpose |
+|------------------|----------------|------------------------|-----------------------------------------|------------------|
+| Explore          | `/`            | `JsonViewer.jsx`       | `jsonTools.js`                          | Edit, validate, repair, format/minify losslessly, search by path, tree view, stats |
+| Explore          | `/diff`        | `JsonDiffViewer.jsx`   | `jsonDiff.js`                           | Compare two documents by data (JSON mode) or by line (Text mode) |
+| Convert          | `/csv`         | `JsonToCsvViewer.jsx`  | `jsonToCsv.js`                          | JSON → CSV with flattening, row-array choice, formula protection |
+| Decode & Encode  | `/base64`      | `Base64Viewer.jsx`     | `base64.js`                             | Base64 / Base64URL text and files, binary detection |
+| Decode & Encode  | `/url`         | `UrlViewer.jsx`        | `url.js`                                | URL encode / decode / inspect, editable query parameters |
+| Decode & Encode  | `/string-json` | `StringJsonViewer.jsx` | `stringJson.js`                         | Extract JSON from an escaped string, or escape JSON into one |
+| Security         | `/jwt`         | `JwtDecoder.jsx`       | `jwtDecoder.js`, `jwtVerify.js`         | Decode a JWT, token status, claims, signature verification |
+| Header links     | `/docs`        | `Docs.jsx`             | —                                       | User guide for every tool |
+| Header links     | `/changelog`   | `Changelog.jsx`        | —                                       | Release notes (hard-coded) |
 
-### What changed from master (v1) in one glance
+### What changed since the previous spec (v2.1.0 → v2.2.0)
 
-| Area | master | v2.0 |
+| Area | v2.1.0 (`8ffca1c`) | v2.2.0 (now) |
 |---|---|---|
-| Layout | Own header + toolbar per page, plain CSS (`App.css`) | Shared shell (`GlobalHeader` + `NavigationRail`), Tailwind utility classes + CSS-variable themes |
-| Viewer: search | Index of **JSON paths** (`users[0].email`), copy-path | **Plain-text line search**; click jumps to the line. No paths, no copy-path |
-| Viewer: repair | `jsonrepair` + repair-change list + highlights | **Removed** |
-| Viewer: error marker | Red marker at the parse-error position | **Removed**: only the error message is shown |
-| Viewer: stats | Recomputed on Validate/Format/etc. | Recomputed **live** on every change (in `ContextPanel`) |
-| New tools | — | CSV, Base64, URL, String⇄JSON, JWT, Docs, Changelog |
-| Dependencies | `jsonrepair` imported but missing | `jsonrepair` no longer imported; adds `lucide-react` (icons), `react-window` |
+| Explore | `JSON.parse` formatting (big numbers rounded), line-text search, no repair, validation only on button press | Lossless formatting, live validation with positions, path search, Repair with highlights, tree view, kept across tools |
+| Diff | Raw `diffLines`, list disagreed with editor, `App.css` | Structural JSON mode (default) + Monaco Text mode, JSON Patch export, themed |
+| CSV | Side-by-side, fixed `data.csv`, one-row fallback for objects with 2+ arrays | Stacked layout, row-array picker, formula protection, named downloads |
+| JWT | Decode only, `nbf` ignored when `exp` present | jwt.io-style layout, signature verification, correct status checks |
+| Base64 | Auto-detect gate hid valid input; text only | All variants, files, binary preview/download |
+| URL | Inspect parsed decoded text (wrong params); `+` not a space | Inspect on raw URL, editable params, punycode, located errors |
+| String ⇄ JSON | Only prettified/minified JSON; never unwrapped strings | Unwraps any string form; produces real escaped strings |
+| Theme | Six themes defined, no switcher, Monaco always light | Light / Dark / System switch, matching dark editor theme |
+| Quality | No tests; dead code; duplicated UI pieces | 200 unit tests; dead code removed; shared `components/ui` |
 
 ---
 
 ## 2. Overview — the parts
 
 ```
-index.html ─► main.jsx ─► App.jsx
-                            └─ ThemeProvider (context/ThemeContext.jsx: theme in localStorage → <html data-theme>)
-                                └─ BrowserRouter
-                                    ├─ GlobalHeader      (brand, links to /docs, /changelog)
-                                    ├─ NavigationRail    (grouped tool buttons, collapse 256px ↔ 64px, "v2.1.0")
-                                    └─ <main> Routes     (one tool component per route, see table above)
+index.html  (inline script applies the saved theme before first paint)
+ └─ main.jsx ─► App.jsx
+      └─ ThemeProvider            context/ThemeContext.jsx (state) + context/theme.js (hook, helpers)
+          └─ BrowserRouter
+              ├─ GlobalHeader      brand, Docs, Changelog, Light/Dark/System switch
+              ├─ NavigationRail    grouped tool buttons, collapse 256px ↔ 64px
+              ├─ <main>
+              │    └─ RouteErrorBoundary (keyed by path: one tool crashing doesn't blank the app)
+              │         └─ Routes   one tool component per route (table above)
+              └─ Footer            Docs/Changelog: "Made by Yesh Rajawat", GitHub link, version; tools: GitHub icon only
 
-pure logic:   utils/jsonToCsv.js   (jsonToCsv, jsonTextToCsv, parseCsv, __testing export)
-              utils/jwtDecoder.js  (decodeJwt, deriveTokenStatus, formatUnixTime, formatDurationFromNow,
-                                    extractScopes, extractWids)
-shared UI:    ContextPanel.jsx (Viewer's right panel), CsvGrid.jsx (CSV table)
-styling:      index.css (Tailwind + 6 themes as CSS variables), App.css (still used by the Diff page only)
+pure logic (all tested):  utils/jsonTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url, stringJson
+other utils:              utils/fileName.js  (toFileName, downloadData/downloadText)
+shared UI:                components/ui       (Card, Tabs, CopyButton, PasteButton, Note, smallButtonClass)
+                          SaveFileDialog, ContextPanel (Explore), JsonTreeView, CsvGrid, ErrorBoundary
+styling:                  index.css  (Tailwind + CSS-variable themes, status colours, diff/repair highlights)
 ```
 
-**Each tool owns its own state** (`useState` inside the component). Nothing is shared between tools, and moving to
-another route unmounts the tool, so its input is lost.
+**State and persistence.** Each tool keeps its own React state. What survives:
 
-**Dead or unwired code on this branch:**
+| What | Where | Lifetime |
+|---|---|---|
+| Theme choice (`light`/`dark`/`system`) | `localStorage["jsonport-theme"]` | Permanent |
+| Explore prefs (indent, sort keys, keep-text, panel collapsed) | `localStorage["jsonport:explore:prefs"]` | Permanent |
+| Explore text (only if "Keep my JSON…" is on) | `sessionStorage["jsonport:explore:text"]` | Browser tab |
+| Diff prefs (mode, arrays, key, whitespace, inline, sort keys) | `localStorage["jsonport:diff:prefs"]` | Permanent |
+| Diff left/right text | `sessionStorage["jsonport:diff:left/right"]` | Browser tab |
+| CSV, Base64, URL, String ⇄ JSON, JWT inputs and options | component state | Lost on leaving the tool |
 
-| Item | State |
-|---|---|
-| `ActionToolbar.jsx` | Generic toolbar (with a Code/Tree toggle). Never imported; each tool writes its own buttons. Its toggle reads `actions.viewMode` from an array, which would always be `undefined`. |
-| `VirtualJsonTree.jsx` | Rewritten tree view, never imported. It looks for `FixedSizeList`, which `react-window` v2 (the installed `2.2.7`) no longer exports, so it would show its own "List component not found" error. |
-| `workers/jsonWorker.js` | Unchanged from master; never started. |
-| Theme switching | `ThemeContext` supports `light, dark, forest, aurora, mint, sunset`, but **no UI calls `updateTheme`**. The theme can only change by editing `localStorage["jsonport-theme"]`. |
-| `@microlink/react-json-view`, `jsondiffpatch` | Still in `package.json`, still never imported. |
+**Hand-offs between tools:** Base64 and String ⇄ JSON send JSON to Explore with
+`navigate("/", { state: { json } })`; Explore reads it once and clears the history entry.
 
 ---
 
 ## 3. Functional spec, tool by tool
 
-### 3.1 Explore — JSON Viewer (`/`)
+### 3.1 Explore (`/`, `utils/jsonTools.js`)
 
-State: `jsonText`, `jsonStatus` (`unknown|valid|invalid`), `errorMessage`, `searchResults` (`{line, content}[]`).
+Monaco editor (left/centre) with a compact one-line toolbar, a Code/Tree toggle, and a collapsible right panel
+(`ContextPanel`) that folds to an icon strip.
 
-| Action | Behaviour |
+| Feature | Behaviour |
 |---|---|
-| Upload | Hidden `<input type=file accept=".json">` → FileReader → `jsonText`; status `unknown`. |
-| Sample | `{users:[Alice, Bob]}` pretty-printed; status `valid`. |
-| Validate | `JSON.parse`; on success status `valid`; on failure status `invalid` + `err.message`. No marker, no cursor jump. |
-| Format / Minify | Parse → `stringify(…, null, 2)` / `stringify(…)`. |
-| Copy | Clipboard write, no feedback. |
-| Download | Parses first; saves `data.json`; on failure sets "Fix JSON before downloading". |
-| Clear | Empties text, message, status. |
-| Editor edit | Sets text, status `unknown`, clears message. |
+| Input | Type, paste, Upload, Sample, or drop a file (drop is captured so Monaco doesn't insert the path). Files over 5 MB get a warning. |
+| Validation | `analyzeJson` runs on a debounced copy of the text (250 ms; 600 ms above 1 MB). Uses `jsonc-parser` (`disallowComments`) with a `JSON.parse` safety net. Each problem has message, offset, line, column; clicking one selects it in the editor. Duplicate keys are listed (the last one wins). |
+| Repair JSON | `repairJson` = `jsonrepair` + a `diffChars` change list (`added`/`removed`/`replaced`, positions in the repaired text). Changes are highlighted in the editor for 6 s and listed under Repairs. |
+| Format / Minify | `printJson` prints from the syntax tree and reuses the original text of every key and value, so `12345678901234567890`, `1.10`, escapes and duplicate keys survive. Indent 2/4/tab; optional key sorting. |
+| Search | `searchIndex` over keys, values and paths (array elements included), limit 500. Results select the exact match (works in minified JSON); each has Copy path. Paths look like `users[0].email`, `["a.b"]`. |
+| Tree view | `JsonTreeView` (react-window v2 `List`), Expand all / Collapse all / Level 1–3, footer with Copy path and Show in code. The editor stays mounted while the tree is shown. |
+| Statistics | Bytes, lines, objects, arrays, keys, values, depth; shown only while the JSON is valid. |
+| Copy / Download / Clear | Copy gives feedback; Download asks for a file name (`SaveFileDialog`). |
 
-**Right panel (`ContextPanel`):**
-- *Search*: on each keystroke, `jsonText.split("\n")`, case-insensitive `includes`, results `{line, trimmed content}`.
-  Clicking a result reveals and positions the cursor on that line. Search state lives in the panel; results live in
-  the parent and are **not** refreshed when the text changes.
-- *Statistics*: a `useEffect` on `jsonText` parses on every change and shows Size (UTF-8 bytes via `Blob`), Objects,
-  Arrays, Depth (primitives count as a level, as in master). If the text doesn't parse, the **previous numbers stay**.
-- *Validation*: shows "Valid JSON" / "Invalid JSON" + message / "Awaiting validation". It shows the status of the last
-  button press, not the live text (an edit resets it to "Awaiting").
+### 3.2 Diff (`/diff`, `utils/jsonDiff.js`)
 
-### 3.2 Explore — Diff (`/diff`)
+Two stages: **inputs** (two Monaco editors) → **Compare** → **results** (Edit inputs returns).
 
-Logic is unchanged from master (raw-text `diffLines`, change list, Prev/Next, Edit/Find Diff). Only its own header was
-removed, since the shell header replaces it. It is the only tool still styled with `App.css`, through the import
-`"../app.css"`; the file on disk is `App.css` (see §8).
+- **Inputs:** each side has Open (file), Paste, Clear, drag-and-drop, live validation with line/column and a Repair
+  button. Toolbar: Load sample, Swap sides, Format both (lossless, optional sort keys). In JSON mode, Compare is
+  disabled until both sides are valid.
+- **JSON mode (default):** `diffJson(left, right, { arrays, arrayKey })` compares the data. Key order and formatting
+  are ignored; numbers are compared exactly by value (`normalizeNumber`: `1` = `1.0` = `10e-1`, but
+  `12345678901234567890` ≠ `12345678901234567000`); type changes are flagged. Each change has `kind`
+  (`added`/`removed`/`changed`/`moved`), `path`, source ranges for both sides, and an anchor on the other side for
+  added/removed values. Arrays: `smart` (LCS alignment, default), `position`, or `key` (pair by e.g. `id`, report
+  moves; falls back to alignment with a note when items aren't uniquely keyed objects).
+  Results: two read-only editors with coloured highlights, gutter and scrollbar marks, and a change list by path.
+- **Text mode:** Monaco `DiffEditor`; the change list comes from `getLineChanges()`, so it always matches the
+  editor. Options: ignore leading/trailing whitespace, inline view (side-by-side is kept even when narrow).
+- **Navigation and export:** Prev/Next and clicking a change reveal it on both sides. Copy summary
+  (`+3 added · −1 removed · ~4 changed · ↔1 moved` plus one line per change); Copy JSON Patch (`toJsonPatch`,
+  RFC 6902, ordered so it applies cleanly, values copied losslessly).
+- The page owns the `DiffEditor` models' disposal (detach, then dispose) to avoid Monaco's
+  "TextModel got disposed before DiffEditorWidget model got reset".
 
-### 3.3 Convert — JSON → CSV (`/csv`, `utils/jsonToCsv.js`)
+### 3.3 JSON to CSV (`/csv`, `utils/jsonToCsv.js`)
 
-Layout: Monaco JSON input (left), `CsvGrid` preview (centre), collapsible options panel (right).
+Stacked layout: input editor above, CSV grid below. After Convert the input folds to a bar ("N lines · click to
+edit"); editing marks the output stale.
 
-**Pipeline when you press Convert:**
+`jsonToCsv(parsed, options)` → `{ csv, headers, rows, rowCount, source, skipped, renamedHeaders, arrayProperties }`:
 
-1. `JSON.parse(text)`. On failure the error message shows in the red bar.
-2. `extractRows`: a top-level array is used as it is. An object with **exactly one** array property uses that array
-   (source `property "x"`). Any other object becomes one row (`single object (wrapped)`).
-3. Keep only plain-object rows (primitives and nested arrays are dropped). If none are left: `no object rows found`.
-4. Flatten each row: nested objects become `a.b.c` keys; arrays of primitives/null are joined with `"; "`; arrays with
-   any object are stored as compact JSON; null/undefined become `""`.
-5. Headers = the union of keys in first-seen order.
-6. Build the CSV: every cell is quoted, `"` is doubled (RFC 4180), the chosen delimiter (`, ; \t |`) is used, `\n`
-   ends each line, and a BOM is added if that option is ticked.
-7. The UI parses its own CSV back (`parseCsv`) to fill the grid; the headers come from step 5.
+1. **Rows:** a top-level array as is; an object uses the array property named by `rowsKey` (default: the first
+   one), or the whole object as one row (`WHOLE_OBJECT`). The UI shows a Rows picker when there are 2+ arrays.
+2. Non-object rows are skipped and counted.
+3. **Flatten:** nested objects → `a.b.c` (separator configurable); arrays of plain values joined with `"; "`
+   (configurable); arrays containing objects stored as compact JSON; empty objects keep a column; a literal key
+   `"a.b"` colliding with nested `a.b` is renamed `"a.b (2)"`.
+4. **Headers:** union of keys in first-seen order.
+5. **Cells:** always quoted, `"` doubled (RFC 4180). With formula protection (default on), cells starting with
+   `= + - @ \t \r` get a leading `'`, except number-like values such as `-5`.
+6. Options re-convert immediately when output is showing (separators on blur/Enter). The UTF-8 BOM is added only to
+   the downloaded file. Download asks for a file name. The grid renders the first 1,000 rows and says so.
 
-Copy (shows "CSV copied" or "Clipboard access denied"), Download (`data.csv`, `text/csv;charset=utf-8`; refuses
-before a conversion), Sample (3 users with nested address and tags), Clear.
-Changing the delimiter or BOM option does **not** re-convert: you have to press Convert again.
+### 3.4 Base64 (`/base64`, `utils/base64.js`)
 
-### 3.4 Decode & Encode — Base64 (`/base64`)
+Encode / Decode tabs, each with its own input; output updates as you type.
 
-Encode/Decode tabs, each with its own input. The output updates as you type (`useMemo`).
-- **Encode:** text → bytes (UTF-8 via `TextEncoder`, or Latin-1 as `charCode & 0xff`) → `btoa`.
-- **Decode:** strip whitespace, pad with `=`, `atob`, then bytes → text (UTF-8 without the `fatal` flag, or Latin-1).
-  An invalid string shows "Input is not valid Base64."
-- **"Auto-detect Base64URL"** (on by default): really a **gate**. Input is decoded only if it uses the Base64 alphabet,
-  is at least 4 characters, and contains at least one of `+ / = _ -`. Otherwise the output is empty.
-  It does not convert `-`/`_` to `+`/`/`.
-- The "Variant" select has one fixed option (RFC 4648); Swap moves the output into the other tab's input; Paste reads
-  the clipboard; Load sample: `Hello, JSONPort!` ⇄ `SGVsbG8sIEpTT05Qb3J0IQ==`.
+- **Encode:** text (UTF-8, or Latin-1, which throws for characters above U+00FF naming the character) or a **file**
+  (choose or drop). Options: standard or URL-safe alphabet (no padding), wrap at 76 characters, or a `data:` URI
+  (MIME from the file or detected type).
+- **Decode:** `decodeBase64Input` strips a `data:…;base64,` prefix (keeps its MIME), whitespace and line breaks;
+  accepts both alphabets (mixing them is an error), adds missing padding, and reports what it cleaned up. Errors are
+  located (`"$" at position 4 is not a Base64 character`).
+- **Text or binary:** strict UTF-8 (`fatal: true`) plus a control-character check. Binary results show type
+  (`detectFileType`: PNG, JPEG, GIF, BMP, ICO, WebP, PDF, ZIP, gzip, WASM, MP3, MP4; SVG from text), size, an image
+  preview, a 256-byte hex dump and Download file. Decoded JSON is pretty-printed (toggle) with Open in Explore.
+- Copy/Paste report blocked clipboard access; counters show characters and bytes; very large output shows the first
+  1,000,000 characters (Copy and Download include everything).
 
-### 3.5 Decode & Encode — URL (`/url`)
+### 3.5 URL (`/url`, `utils/url.js`)
 
-- **Encode:** "Full URL" uses `encodeURI`; "Component" uses `encodeURIComponent`.
-- **Decode:** `decodeURIComponent` (malformed input shows "Input is not a valid URL-encoded string.").
-- **Inspect** sub-tab (decode only): `new URL(decoded)` → protocol, host, hostname, port, path, and a table of
-  query parameters. It parses the **decoded** string.
-- Samples: `https://example.com/search?q=hello world&sort=asc` / its fully component-encoded form.
+Tabs: **Encode**, **Decode**, **Inspect**.
 
-### 3.6 Decode & Encode — String ⇄ JSON (`/string-json`)
+- **Encode, Full URL** (`encodeFullUrl`): keeps structure and existing `%XX` escapes (no double-encoding), encodes the
+  rest with `encodeURI`, converts a non-ASCII domain to punycode (`münchen.example` → `xn--mnchen-3ya.example`).
+- **Encode, Component** (`encodeComponent`): `encodeURIComponent`, optional strict RFC 3986 (`! ' ( ) *`) and `+` for
+  spaces. Unpaired surrogates are reported with their position.
+- **Decode** (`decodeUrl` / `percentDecode`): own decoder with located errors (bad escape, invalid UTF-8). `+` is read
+  as a space in the query of a URL, or everywhere in a bare value (`auto`), or always/never. Detects input that
+  still contains escapes after decoding (offers Decode again; "Decode fully" repeats up to 10 times).
+- **Inspect** (`inspectUrl`): parses the raw input with `URL` (so `q=a%26b%3Dc` stays one value), assumes `https://`
+  when the scheme is missing (with a note), shows protocol, host, port, origin, path, hash, username, password with
+  copy buttons. Query parameters are an editable table (add/remove/change) → Rebuilt URL (`rebuildUrl`, form
+  encoding) → Copy or Use as input; Copy as JSON (`paramsToJson`, repeated keys become arrays).
 
-- **String → JSON:** `JSON.parse(input)` → `JSON.stringify(…, null, 2)`, plus a line count. Parse errors are shown.
-- **JSON → String:** `JSON.parse(input)` → `JSON.stringify(parsed)` (one line). If "Escape special characters" is
-  unticked, `\n \t \" \\` are un-escaped in what is shown. The **"Minify JSON" checkbox has no effect**
-  (`minify ? 0 : 0`).
-- Swap: moves the pretty output into the other mode, or re-stringifies the JSON input.
+### 3.6 String ⇄ JSON (`/string-json`, `utils/stringJson.js`)
 
-### 3.7 Security — JWT Decoder (`/jwt`, `utils/jwtDecoder.js`)
+- **String → JSON** (`stringToJson`): unwraps quoted string literals, escaped text without quotes, single-quoted text
+  and repeated escaping (up to 10 levels), stopping at the first object/array. Results: `json` (pretty, lossless),
+  `already-json` (input wasn't a string; offers Convert it to a string), `text` (the string holds plain text, shown
+  unescaped) or `invalid` (located error, inside the extracted text when there is one).
+- **JSON → String** (`jsonToString`): validates (located error), optionally minifies (lossless), escapes with
+  `JSON.stringify` of the text, optional outer quotes and ASCII-only `\uXXXX`.
+- Swap round-trips; Open in Explore for extracted JSON; indent option for pretty output.
 
-Everything is recomputed from the `token` string as you type; the "Decode JWT" button only trims it.
+### 3.7 JWT Decoder (`/jwt`, `utils/jwtDecoder.js`, `utils/jwtVerify.js`)
 
-1. `decodeJwt`: trim, split on `.`. It needs **exactly 3** parts (so a JWE with 5 parts, or an unsigned token with an
-   empty third part such as `a.b.`, is rejected or shown with an empty signature). base64url → base64 (padding is added;
-   a length that leaves remainder 1 is an error) → `atob` → UTF-8 → `JSON.parse`. A header that won't parse is
-   reported first, then the payload. The signature is kept as raw text. **The signature is never verified** (stated in
-   the code and the UI).
-2. `deriveTokenStatus`: if `exp` is a number, the token is *expired* when `now >= exp`, otherwise *active*, and
-   **nbf is not checked in that case**. Only when there's no `exp`: `nbf` in the future → *not yet valid*.
-   `active === false` → *inactive*. Anything else → *active*.
-3. Display: read-only Monaco panes for header and payload (pretty-printed), the signature text, Token Status
-   (iat/nbf/exp as UTC, remaining time or "expired … ago"), Token Information (alg, typ, iss, aud, sub, jti),
-   Important Claims (sub, roles, scopes, wid/wids, iss, aud), Permissions Overview.
-4. Claim normalisation: scopes come from the first non-empty of `scope`, `scp`, `scopes` (array, or a string split on
-   whitespace/commas); wids come from the `wids` array or a single `wid` string; roles come from `roles`, with a single
-   value wrapped into an array.
+Two columns in the style of jwt.io, using the app theme.
 
-Load from file (`.jwt,.txt`), Load Sample Token, Clear, Copy Full Token, per-pane Copy buttons.
-A banner says "Your token stays in your browser."
+- **Encoded:** overlay input (transparent textarea over a coloured `<pre>`: header / payload / signature colours).
+  `cleanToken` strips `Authorization:`, `Bearer`, quotes and whitespace and notes it.
+- **Decoding** (`decodeJwt`): base64url → UTF-8 → JSON for header and payload; both errors reported; a 5-part token is
+  explained as JWE. Claims holding objects are displayed safely.
+- **Token status** (`deriveTokenStatus`): expired (`now >= exp`), not yet valid (`now < nbf`, checked independently),
+  inactive (`active: false`), otherwise valid. Warnings for millisecond or string times, `iat` in the future (60 s
+  clock skew allowed) and `nbf >= exp`. Times shown in UTC with a live relative time (ticks every second, catches up
+  immediately when a token appears).
+- **Summary:** algorithm, type, issuer, subject, audience (separate pills), roles, scopes (`scope`/`scp`/`scopes`/
+  `permissions`, split on whitespace), `wid`/`wids`. **Claims** tab: a table with descriptions and readable times.
+- **Verify signature** (`verifyJwt`, WebCrypto): HS256/384/512 with a text or base64 secret; RS/PS/ES 256/384/512 and
+  EdDSA with a PEM (SPKI), JWK or JWKS (`kid` lookup) public key. Clear messages for `alg: none`, unsupported
+  algorithms, PKCS#1 keys, certificates and private keys. Result: verified / invalid / needs key / unsigned / error.
+- The sample token is built and HMAC-signed on click (`SAMPLE_SECRET = "jsonport-demo-secret"`), so it verifies and is
+  never expired.
 
-### 3.8 Docs and Changelog
+### 3.8 Docs, Changelog, footer
 
-- **Docs:** a static four-step guide (paste/upload, validate, format/minify, download/copy). Its buttons are
-  decoration with no handlers. It is styled with fixed white/blue colours (ignores the theme) and describes a
-  drag-and-drop area and `.txt` support that the Viewer doesn't have.
-- **Changelog:** a hard-coded list of v2.1.0, v2.0.0, v1.5.0 and v1.0.0 entries. The "Load more history" button does nothing.
+- **Docs:** a contents list, a card per tool, a privacy callout, a step-by-step section per tool written from the
+  current behaviour, and sections on themes and storage. Fully themed.
+- **Changelog:** hard-coded entries v2.2.0 (2026-12-06), v2.1.0, v2.0.0, v1.5.0, v1.0.0.
+- **Footer:** on `/docs` and `/changelog`, "Made by Yesh Rajawat", "Source on GitHub" and the version (from
+  `package.json`); on tool pages only the GitHub icon. Author and URL are constants at the top of `Footer.jsx`.
 
 ---
 
 ## 4. Theming
 
-`index.css` defines seven variables (`--bg-primary/secondary/tertiary`, `--text-main`, `--text-muted`, `--accent`,
-`--border-color`) for six themes, selected by `<html data-theme=…>`. The tools use them through Tailwind classes such
-as `bg-[var(--bg-secondary)]`. What doesn't follow the theme:
-- Every Monaco editor is hard-coded to `theme="vs"` (light), even in dark themes.
-- `--accent-soft` and `--accent-border` are used in many places but never defined, so the orange `rgba` fallbacks
-  always apply.
-- Status colours (green/red/slate Tailwind classes), the Docs page, and the Diff page (`App.css`) use fixed colours.
+- **Switch:** Light / Dark / System in the header. System follows `prefers-color-scheme` live. The choice is saved;
+  `index.html` applies it before first paint (no flash). `color-scheme` is set per theme so native controls and
+  scrollbars match.
+- **Variables** (`index.css`): `--bg-primary/secondary/tertiary`, `--text-main/muted`, `--accent`, `--border-color`;
+  status colours `--danger*`, `--success*`, `--warning*`, `--info` with light and dark values; `--accent-icon`
+  (tool icons: the accent in light, `#fdba74` in dark); JWT segment and JSON value colours.
+- **Dark keeps the brand accent** `#c2410c` (orange text on navy is about 3.3:1, below the 4.5:1 guideline for small text).
+- **Editors:** `monacoThemeFor(theme)` → `vs` or `jsonport-dark` (vs-dark with the app's navy background), registered
+  by `defineMonacoThemes` as `beforeMount` on every editor.
+- Four more themes (`forest`, `aurora`, `mint`, `sunset`) remain defined in CSS but are not offered in the switch.
 
 ---
 
 ## 5. Real examples through it
 
-**A. CSV: the built-in sample** (`JsonToCsvViewer.jsx:17-46`), comma delimiter, no BOM. Worked by hand from the code.
+**A. Diff, the built-in sample, "Match items by key" = `id`** → `+3 added · −1 removed · ~4 changed · ↔1 moved`:
+`~ version "2.0.0" → "2.1.0"`, `~ price 0 → "0" (number → string)`, `+ tags[0] "fast"`,
+`~ owner.email …`, `↔ features[1] position 0 → 1`, `~ features[1].enabled false → true`, `+ features[2]`,
+`− beta`, `+ license`. With the default alignment instead, the result is `+4 added · −2 removed · ~3 changed`: the
+`diff` item, which both moved and changed, shows as a removal plus an addition. Text mode on the same input: 4 changed
+blocks.
 
-| Step | Result |
-|---|---|
-| `extractRows` | top-level array, 3 rows → source `top-level array` |
-| flatten row 1 | `id:"1", name:"Alice Johnson", email:…, active:"true", address.city:"Seattle", address.zip:"98101", tags:"admin; beta"` |
-| row 3 | `name:"Carol, Jr."` (contains the delimiter), `tags:""` (empty array → empty string) |
-| headers | `id, name, email, active, address.city, address.zip, tags` (7) |
-| CSV line 1 / 4 | `"id","name",…,"tags"` / `"3","Carol, Jr.","carol@example.com","true","Berlin","10115",""` |
-| UI | green bar "Converted 3 row(s) using top-level array.", grid 3 × 7 (columns A–G), right panel lists the 7 headers |
+**B. Explore, lossless format.** `{"id":12345678901234567890,"p":1.10}` formats to two indented lines with both
+numbers unchanged; `JSON.parse` would give `12345678901234567000` and `1.1`.
 
-Edges: `{"users":[…], "admins":[…]}` has two array properties, so the **whole object becomes one row** with both
-arrays stored as JSON text. And `{"a": {}}` gives a row with no keys at all: an empty nested object adds no column.
+**C. URL Inspect.** `https://x.com/?q=a%26b%3Dc&n=1&name=Jane+Doe` → parameters `q = "a&b=c"`, `n = "1"`,
+`name = "Jane Doe"`. Editing `q` to `x y` and adding `page=2` rebuilds
+`…?q=x+y&tag=json&tag=csv&name=Jane+Doe&page=2#section-2` for the sample URL.
 
-**B. JWT: the built-in sample token** (`JwtDecoder.jsx:33-61`).
+**D. String ⇄ JSON round trip.** JSON → String on the order sample gives
+`"{\"orderId\":12345678901234567890,…,\"note\":\"Leave at the door\\nThanks!\"}"`; Swap → String → JSON gives back
+the formatted JSON with `12345678901234567890` and `9.90` intact.
 
-| Step | Result |
-|---|---|
-| split | 3 parts; header `{"alg":"HS256","typ":"JWT"}`, payload has `sub, name, roles, scope, wid, iat, nbf, exp, iss, aud` |
-| status | `exp` = 1719581200 = **2024-06-28 13:26:40 UTC**, which is in the past, so the sample always shows **Expired** ("expired 891 days … ago" as of Dec 2026) |
-| claims | roles `user, admin`; scopes `api:read, api:write` (from the `scope` array); wid shown; no `wids` row |
-| signature | `Sf1KxwRJsMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c`: a fixed string, not a real HS256 signature of this header and payload |
+**E. Base64.** `QUJD` → `ABC`; `PDw_Pz8-Pg` → `<<???>>` with "URL-safe alphabet detected" and "Added missing =
+padding"; a PNG `data:` URI → "PNG image", preview, hex dump, Download file.
 
-Edge: a payload with `exp` an hour from now and `nbf` tomorrow shows **Active**, because `nbf` is only checked
-when there is no `exp`.
-
-**C. URL decode + inspect, edge case.** Input `https%3A%2F%2Fx.com%2F%3Fq%3Da%2526b`
-→ decoded `https://x.com/?q=a%26b` → Inspect shows `q = a&b`, which is right. But input `https://x.com/?q=a%26b`
-(already a URL) is decoded **first** to `https://x.com/?q=a&b`, so Inspect shows **two** parameters (`q=a`, `b=`).
-Decoding before parsing changes what the query means.
-
-**D. String ⇄ JSON, edge case.** The tips say "Supports escaped JSON strings". But pasting a *quoted, escaped*
-string such as `"{\"a\":1}"` parses to a JS **string**, and the output is that string again in quotes. It is never
-unwrapped into the object `{ "a": 1 }`. What this tool really does is prettify and minify.
-
-**E. Base64, edge case.** `QUJD` is valid Base64 for `ABC`, but it contains none of `+ / = _ -`. With auto-detect on,
-the output is **empty**, yet the status box still says "Decoded successfully". Untick auto-detect and you get `ABC`.
+**F. JWT.** Sample → "Signature verified" (HS256 with the demo secret), status "Not expired", roles `user`/`admin`,
+scopes `api:read`/`api:write`.
 
 ---
 
@@ -245,76 +261,63 @@ the output is **empty**, yet the status box still says "Decoded successfully". U
 
 | Decision | Chosen | Over | Why | Confidence & source |
 |---|---|---|---|---|
-| Product shape | Multi-tool "IDE" with grouped nav rail | Single JSON page | "Unified 3-column IDE layout across all tools"; rail grouping "to mirror the reference design and to make the rail scale as more tools are added" | **direct**: Changelog v2.0/2.1, `NavigationRail.jsx:16-21` |
-| Visual design | Copy a reference design | Original design | Comments repeatedly mention "the reference" / "reference image" (JWT sample, privacy banner, Base64 toolbar, Docs "based on the provided design") | **direct** that a reference existed; the reference itself was **not found** in the repo |
-| Styling | Tailwind + CSS-variable themes | `App.css` (v1) | "Theme-aware color tokens (CSS variables)" | **direct** for intent: Changelog 2.1.0. Why there's no theme picker: **unknown** |
-| Processing location | All client-side | Server | JWT banner and Docs "never uploaded to our servers"; README Privacy | **supported** |
-| JWT signature | Decode only, never verify | Verify with a key | "decoding JWTs and verifying JWTs are separate concerns" | **direct**: `jwtDecoder.js:6-8` |
-| Scope/wid handling | Accept `scope`/`scp`/`scopes`, `wids`/`wid` | One claim name | Azure AD uses `scp`/`wids`, Auth0/OIDC use `scope` | **direct**: `jwtDecoder.js:199-237` |
-| CSV quoting | Quote every cell | Quote only when needed | "simpler and unambiguous for any delimiter" | **direct**: `jsonToCsv.js:82-89` |
-| CSV headers | Union of keys, first-seen order | Sorted / first row only | "more user-friendly" | **direct**: `jsonToCsv.js:152` |
-| CSV logic as a pure module | `utils/jsonToCsv.js` with a `__testing` export | Logic inside the component | "framework-agnostic … reused by … workers, Node scripts" | **direct** for intent (`jsonToCsv.js:4-5`); no tests exist yet |
-| Viewer search by text line | Line `includes` | v1 JSON-path index | Not written down. The v2 commit removed path search, repair and markers together | **unknown**. Also **inferred**: dropped in the UI rewrite rather than on purpose, since the Changelog doesn't mention removing them |
-| Repair removed | — | `jsonrepair` | Not written down | **unknown** (fixes v1's missing-dependency build break as a side effect) |
+| Product shape | Multi-tool app with grouped rail | Single JSON page | "Unified 3-column IDE layout across all tools" | **direct**: Changelog 2.0/2.1 |
+| Lossless JSON handling | Print from the `jsonc-parser` tree, reuse original text | `JSON.parse`/`stringify` | Big numbers and decimals were silently changed | **supported**: Explore, Diff, String ⇄ JSON all share `jsonTools` |
+| Diff default | JSON (structural) mode | Text mode | The point of a JSON-specific diff tool | **direct**: the user chose "default to JSON mode" |
+| CSV layout | Input above output, input folds after Convert | Side by side | Requested by the user | **direct** |
+| CSV formula protection | On by default, numbers untouched | Off | OWASP CSV injection | **direct**: `jsonToCsv.js` comment |
+| JWT layout | jwt.io-style two columns with the app theme | Previous panes | Requested by the user | **direct** |
+| JWT verification | In-browser WebCrypto | Decode only | Signature check without sending keys anywhere | **supported** |
+| Theme | Light / Dark / System; dark keeps the light accent; light icons in dark | Brighter dark accent | User asked not to change the colour theme in dark mode, and for light-coloured logos | **direct** |
+| Footer | Name only on Docs/Changelog, GitHub icon elsewhere | Same footer everywhere | User's request | **direct** |
+| Shared UI | `components/ui` | Per-tool copies | Copy/paste duplication across tools | **supported** |
+| Logic in `utils/` with tests | Pure modules + Vitest | Logic inside components | Testable without a browser | **supported** |
+| Roles/scopes under other claim names | Not implemented | Heuristic detection | User deferred it ("let not implement it now") | **direct** |
+| Commit attribution | Commits authored by the user only | Co-author trailers | User's instruction | **direct** |
 
 ---
 
 ## 7. Non-functional
 
-- **Privacy:** no `fetch`/XHR anywhere in `src/`. Data never leaves the tab. (Monaco may still load its own code
-  from a CDN by default, as on master.)
-- **Performance:** all work runs on the main thread. The Viewer re-parses on every keystroke for stats; Base64, URL,
-  String and JWT re-run on every keystroke. The CSV grid renders every row (no virtualisation).
-- **Browser APIs:** Clipboard read/write (Paste needs permission), FileReader, Blob, TextEncoder/Decoder,
-  `atob`/`btoa`, `URL`, `localStorage`.
-- **Version labels:** `package.json` says `2.1.0` and the rail shows `v2.1.0`; the package name is still `fastjson-devtool`.
+- **Privacy:** no `fetch`/XHR in `src/`. Monaco's own code is loaded from a CDN (jsDelivr) by `@monaco-editor/react`.
+- **Performance (measured on 5.4 MB of JSON):** analyse 271 ms, search 19 ms, format 366 ms, all on the main thread;
+  Explore debounces analysis (600 ms above 1 MB). CSV grid caps rendering at 1,000 rows; Explore's tree view is
+  virtualised; Diff's change list renders at most 2,000 entries.
+- **Browser APIs:** Clipboard (read needs permission; failures are reported), FileReader, Blob, TextEncoder/Decoder
+  (`fatal`), `atob`/`btoa`, `URL`/`URLSearchParams`, WebCrypto `crypto.subtle`, `localStorage`/`sessionStorage`,
+  `matchMedia`.
+- **Quality gates:** `npm test` (Vitest, 200 tests in 8 files), `npm run lint` (clean), `npm run build`.
 
 ---
 
-## 8. Known defects and gaps (from reading the code; nothing was run)
+## 8. Known defects and gaps
 
-**Build / platform**
-1. `JsonDiffViewer.jsx:5` still imports `"../app.css"` but the file is `App.css`. That should break a build on Linux
-   (case-sensitive) CI.
-2. `/csv`, `/jwt` etc. are `BrowserRouter` paths, so a refresh or deep link 404s on a static host without a SPA
-   rewrite. `sitemap.xml` still lists only `/`.
-
-**Regressions vs master**
-3. Viewer lost JSON-path search, copy-path, repair and error-position markers. None of this is mentioned in the
-   Changelog, and the README still advertises path search and copy-path.
-
-**Behaviour**
-4. Viewer search results are stale after edits; stats keep the last valid numbers when the text becomes invalid.
-5. JWT: `nbf` is ignored when `exp` exists (§5B). `Pill` colours build `"var(--accent)1a"`, which isn't valid CSS, so
-   pill backgrounds and borders are dropped. `aud` as an array shows as joined text.
-6. Base64: the auto-detect gate hides valid input and still reports success (§5E). It doesn't actually handle
-   Base64URL. The "Variant" select does nothing.
-7. URL: Inspect decodes before parsing, which can change query meaning (§5C). `+` is not treated as a space.
-8. String ⇄ JSON: the "Minify" checkbox does nothing. "Supports escaped JSON strings" isn't true (§5D). Unticking
-   "Escape special characters" produces text that is no longer valid JSON.
-9. CSV: an object with 2+ array properties becomes one row (§5A). Changing the delimiter needs a re-convert. With BOM
-   on, `parseCsv` keeps the BOM in the first header cell (the grid uses the other header list, so it isn't visible).
-10. Theme: no switcher; Monaco is always light; `--accent-soft`/`--accent-border` are undefined.
-11. Docs and Changelog: Docs shows non-working buttons and features that don't exist (drag & drop, `.txt`). Changelog
-    dates disagree with git (it says v1.0.0 was 2026-04-01 and Diff came in v1.5.0 on 2026-05-12; git shows first
-    commit 2026-03-06 and diff 2026-05-30). The 2.1.0 notes leave out JSON → CSV (commit `21f50c2`).
-12. Navigation and "Load more history" buttons with no handler; tool state is lost when switching tools.
-
-**Hygiene:** unused `ActionToolbar`, `VirtualJsonTree` (broken against react-window v2), `jsonWorker`, two unused
-dependencies; `Card`/`Tabs`/`CopyButton`/`PasteButton`/`CharCount` are copy-pasted across 3–4 tool files; unused imports
-(e.g. `useRef`/`editorRef` in the CSV tool, icons in several files, `navigate` in Diff); no tests despite the
-`__testing` export.
+1. **Monaco "Canceled" console noise.** Switching Diff from JSON to Text right after a comparison sometimes logs
+   `Uncaught (in promise) Canceled` (monaco-editor#4702). Harmless; the page can't catch it because Monaco is loaded
+   cross-origin. Bundling Monaco locally would allow filtering it.
+2. **Main-thread analysis** of very large JSON (~270 ms at 5 MB) can make typing feel slow; a Web Worker is not used.
+3. **Follow-on parse errors:** `jsonc-parser` may report extra errors after the first real one.
+4. **SPA routing:** `/diff`, `/csv` … are `BrowserRouter` paths, so the host must rewrite unknown paths to
+   `index.html`. `public/sitemap.xml` lists only `/`.
+5. **Unused dependencies:** `@microlink/react-json-view` and `jsondiffpatch` are in `package.json` but never imported.
+6. **Package name** is still `fastjson-devtool`.
+7. ~~No `LICENSE` file~~: added (MIT, 2026 Yesh Rajawat).
+8. **Dark accent contrast:** orange text on the dark background is about 3.3:1 (by choice, §6).
+9. **Unexposed themes:** `forest`, `aurora`, `mint`, `sunset` are defined but unreachable from the UI.
+10. **Not remembered:** CSV, Base64, URL, String ⇄ JSON and JWT inputs and options reset when you leave the tool.
+11. **Diff results are read-only:** edits happen on the input stage.
+12. **Changelog dates** for v1.x/v2.0/v2.1 were written before this branch and don't match git (e.g. first commit is
+    2026-03-06, Changelog says v1.0.0 on 2026-04-01).
+13. **HLD/LLD documents** (`jsonport_hld.docx`, `jsonport_lld.docx`) still describe v1.
 
 ---
 
 ## 9. What we don't know
 
-- **The "reference design"** that many comments point to: not in the repo. Only the author can supply it.
-- **Whether dropping repair, path search and markers was intentional.** The commit is just "v2", and nothing explains it.
-- **Whether themes are meant to be user-selectable.** Six themes are defined, and nothing switches between them.
-- **How production is built and deployed** for this branch (see §8.1–2), and whether `v2.0` is live at jsonport.in.
-- **Whether the Changelog dates are meant to be real.** They don't match git.
-- **The HLD/LLD docs** still describe v1 only (repair, path index). They weren't updated on this branch.
+- **The "reference design"** that early v2 comments mention: not in the repo.
+- **Whether `jsonport.in` serves this branch**, and how production is built and deployed.
+- **Whether the four extra themes should be offered or removed.**
+- **Whether the Changelog's older dates are meant to be real.**
 
 ---
 
@@ -322,17 +325,17 @@ dependencies; `Card`/`Tabs`/`CopyButton`/`PasteButton`/`CharCount` are copy-past
 
 | Concern | Location |
 |---|---|
-| Shell & routes | `src/App.jsx:19-50` |
-| Themes | `src/context/ThemeContext.jsx`, `src/index.css:5-64` |
-| Navigation groups | `src/components/NavigationRail.jsx:28-60` |
-| Viewer actions / search | `src/components/JsonViewer.jsx:31-170` |
-| Viewer stats & validation panel | `src/components/ContextPanel.jsx:27-150` |
-| CSV conversion | `src/utils/jsonToCsv.js:35-175` |
-| CSV parse-back | `src/utils/jsonToCsv.js:185-247` |
-| CSV UI / grid | `src/components/JsonToCsvViewer.jsx:109-132`, `src/components/CsvGrid.jsx` |
-| Base64 | `src/components/Base64Viewer.jsx:25-77, 180-197` |
-| URL | `src/components/UrlViewer.jsx:21-55, 152-173` |
-| String ⇄ JSON | `src/components/StringJsonViewer.jsx:126-187` |
-| JWT decode / status / claims | `src/utils/jwtDecoder.js:72-249` |
-| JWT UI | `src/components/JwtDecoder.jsx:189-253` |
-| Diff | `src/components/JsonDiffViewer.jsx:18-82` |
+| Shell, routes, error boundary | `src/App.jsx`, `src/components/ErrorBoundary.jsx` |
+| Header, rail, footer | `src/components/GlobalHeader.jsx`, `NavigationRail.jsx`, `Footer.jsx` |
+| Theme state and editor themes | `src/context/ThemeContext.jsx`, `src/context/theme.js`, `index.html` (pre-paint script) |
+| Colours and highlights | `src/index.css` |
+| Shared UI | `src/components/ui/index.jsx`, `SaveFileDialog.jsx`, `src/utils/fileName.js` |
+| Explore | `JsonViewer.jsx`, `ContextPanel.jsx`, `JsonTreeView.jsx`; `utils/jsonTools.js` (`analyzeJson`, `printJson`, `repairJson`, `searchIndex`, `flattenTree`) |
+| Diff | `JsonDiffViewer.jsx`; `utils/jsonDiff.js` (`diffJson`, `normalizeNumber`, `summarize`, `toJsonPatch`) |
+| JSON to CSV | `JsonToCsvViewer.jsx`, `CsvGrid.jsx`; `utils/jsonToCsv.js` (`jsonToCsv`, `findArrayProperties`, `parseCsv`) |
+| Base64 | `Base64Viewer.jsx`; `utils/base64.js` (`decodeBase64Input`, `encodeBytes`, `bytesToText`, `detectFileType`, `hexDump`) |
+| URL | `UrlViewer.jsx`; `utils/url.js` (`encodeFullUrl`, `encodeComponent`, `decodeUrl`, `inspectUrl`, `rebuildUrl`, `paramsToJson`) |
+| String ⇄ JSON | `StringJsonViewer.jsx`; `utils/stringJson.js` (`stringToJson`, `jsonToString`) |
+| JWT | `JwtDecoder.jsx`; `utils/jwtDecoder.js` (`cleanToken`, `decodeJwt`, `deriveTokenStatus`); `utils/jwtVerify.js` (`verifyJwt`, `parsePublicKey`, `signHmacJwt`) |
+| Docs, Changelog | `Docs.jsx`, `Changelog.jsx` |
+| Tests | `src/utils/*.test.js` |
