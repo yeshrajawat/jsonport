@@ -20,6 +20,8 @@ import {
   WHOLE_OBJECT,
 } from "../utils/jsonToCsv";
 import CsvGrid from "./CsvGrid";
+import SaveFileDialog from "./SaveFileDialog";
+import { downloadText } from "../utils/fileName";
 
 const SAMPLE_JSON = JSON.stringify(
   [
@@ -90,21 +92,6 @@ function buildWarnings(result) {
 }
 
 /**
- * Turn whatever the user typed into a safe `.csv` file name.
- * Strips characters that are invalid in file names on common OSes and
- * makes sure the name ends in exactly one `.csv`. Returns "" if nothing usable is left.
- */
-function toCsvFileName(raw) {
-  const base = (raw || "")
-    .trim()
-    // eslint-disable-next-line no-control-regex
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
-    .replace(/\.csv$/i, "")
-    .trim();
-  return base ? `${base}.csv` : "";
-}
-
-/**
  * JsonToCsvViewer — converts a JSON document into CSV.
  *
  * Layout: input and output are stacked vertically. Before a conversion the
@@ -141,6 +128,7 @@ export default function JsonToCsvViewer() {
 
   // Download "save as" dialog
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  // Last name used, offered again next time
   const [fileName, setFileName] = useState("data");
 
   const hasOutput = csvText.length > 0;
@@ -261,20 +249,9 @@ export default function JsonToCsvViewer() {
   };
 
   /** Save the CSV under the name chosen in the dialog. */
-  const confirmDownload = (event) => {
-    event.preventDefault();
-    const name = toCsvFileName(fileName);
-    if (!name) return;
-    const content = includeBom ? withBom(csvText) : csvText;
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const confirmDownload = (name) => {
+    downloadText(includeBom ? withBom(csvText) : csvText, name, "text/csv;charset=utf-8");
+    setFileName(name.replace(/\.csv$/i, ""));
     setSaveDialogOpen(false);
     setError("");
     setSuccess(`Downloaded ${name}.`);
@@ -614,65 +591,13 @@ export default function JsonToCsvViewer() {
 
       {/* Save-as dialog for Download */}
       {saveDialogOpen && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setSaveDialogOpen(false);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setSaveDialogOpen(false);
-          }}
-        >
-          <form
-            onSubmit={confirmDownload}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="csv-save-title"
-            className="w-96 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-main)] shadow-xl p-5"
-          >
-            <h2 id="csv-save-title" className="text-sm font-semibold mb-3">
-              Download CSV
-            </h2>
-            <label htmlFor="csv-file-name" className="block text-[11px] opacity-70 mb-1">
-              File name
-            </label>
-            <div className="flex items-center rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] focus-within:ring-2 focus-within:ring-[var(--accent)]">
-              <input
-                id="csv-file-name"
-                type="text"
-                value={fileName}
-                onChange={(e) => setFileName(e.target.value)}
-                onFocus={(e) => e.target.select()}
-                autoFocus
-                spellCheck={false}
-                className="flex-1 min-w-0 px-3 py-2 text-xs bg-transparent outline-none"
-              />
-              <span className="pr-3 text-xs opacity-50">.csv</span>
-            </div>
-            <p className="text-[10px] opacity-50 mt-1 h-4">
-              {toCsvFileName(fileName)
-                ? `Saves as ${toCsvFileName(fileName)}`
-                : "Enter a file name."}
-            </p>
-            <div className="flex justify-end gap-2 mt-4">
-              <button
-                type="button"
-                onClick={() => setSaveDialogOpen(false)}
-                className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!toCsvFileName(fileName)}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--accent)] text-white hover:bg-opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Download size={14} />
-                Download
-              </button>
-            </div>
-          </form>
-        </div>
+        <SaveFileDialog
+          title="Download CSV"
+          extension="csv"
+          defaultName={fileName}
+          onConfirm={confirmDownload}
+          onCancel={() => setSaveDialogOpen(false)}
+        />
       )}
     </div>
   );

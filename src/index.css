@@ -83,3 +83,29 @@
   /* aurora's accent is already violet; move the payload to pink */
   --jwt-payload: #f9a8d4;
 }
+
+/* JSON value colours for the Explore tree view */
+:root {
+  --json-key: var(--accent);
+  --json-string: #15803d;
+  --json-number: #1d4ed8;
+  --json-literal: #7c3aed;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --json-string: #86efac;
+  --json-number: #93c5fd;
+  --json-literal: #f0abfc;
+}
+
+/* Explore: briefly highlight text changed by "Repair JSON" */
+.json-repair-highlight {
+  background: rgba(250, 204, 21, 0.45);
+  border-radius: 2px;
+}
+.json-repair-removed {
+  border-left: 2px solid #dc2626;
+  margin-left: -1px;
+}
