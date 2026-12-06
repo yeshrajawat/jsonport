@@ -1,150 +1,98 @@
-import React, { useMemo, useState } from "react";
-import Editor from "@monaco-editor/react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ShieldCheck,
+  ShieldAlert,
+  ShieldQuestion,
   Upload,
   Copy,
   Trash2,
   Key,
   Lock,
-  FileSignature,
-  CheckCircle2,
   Clock,
-  Calendar,
-  User,
-  Building,
-  Globe,
-  Hash,
-  Lightbulb,
-  Info,
   AlertTriangle,
+  Info,
+  Loader2,
 } from "lucide-react";
 import {
   decodeJwt,
   deriveTokenStatus,
   formatUnixTime,
-  formatDurationFromNow,
+  formatRelative,
   extractScopes,
   extractWids,
+  claimToText,
+  claimToList,
+  CLAIM_DESCRIPTIONS,
+  TIME_CLAIMS,
 } from "../utils/jwtDecoder";
+import { keyKindFor, verifyJwt, signHmacJwt } from "../utils/jwtVerify";
 
-/* ---------- Sample token (header/payload as in the reference image) ---------- */
+/* ---------- Sample token ----------
+ * Built when "Sample" is clicked, so its times are relative to now (never
+ * already expired), and signed with SAMPLE_SECRET so it verifies.
+ */
+const SAMPLE_SECRET = "jsonport-demo-secret";
 
-const SAMPLE_HEADER = {
-  alg: "HS256",
-  typ: "JWT",
-};
-
-const SAMPLE_PAYLOAD = {
-  sub: "1234567890",
-  name: "John Doe",
-  roles: ["user", "admin"],
-  scope: ["api:read", "api:write"],
-  wid: "fe164741-123d-42dd-b9d9-66d83e899665",
-  iat: 1719497280,
-  nbf: 1719497280,
-  exp: 1719581200,
-  iss: "https://auth.example.com",
-  aud: "my-api",
-};
-
-function base64UrlEncode(obj) {
-  const json = JSON.stringify(obj);
-  const bytes = new TextEncoder().encode(json);
-  let binary = "";
-  bytes.forEach((b) => (binary += String.fromCharCode(b)));
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+async function buildSampleToken() {
+  const now = Math.floor(Date.now() / 1000);
+  return signHmacJwt(
+    { alg: "HS256", typ: "JWT" },
+    {
+      sub: "1234567890",
+      name: "John Doe",
+      email: "john.doe@example.com",
+      roles: ["user", "admin"],
+      scope: "api:read api:write",
+      iss: "https://auth.example.com",
+      aud: "my-api",
+      iat: now,
+      nbf: now,
+      exp: now + 60 * 60,
+    },
+    SAMPLE_SECRET,
+  );
 }
 
-const SAMPLE_TOKEN = `${base64UrlEncode(SAMPLE_HEADER)}.${base64UrlEncode(
-  SAMPLE_PAYLOAD,
-)}.Sf1KxwRJsMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c`;
+/* ---------- Colours (theme variables, see index.css) ---------- */
 
-/* ---------- Visual accents (aligned to JSONPort's theme) ----------
- *
- * The JWT view uses the project theme accent (var(--accent)) so the page
- * reads as part of the rest of the app. The three JWT segments (header,
- * payload, signature) reuse the same accent with stepped alpha — visually
- * distinguishing them while staying on-palette.
- */
+const SEGMENT_COLORS = ["var(--jwt-header)", "var(--jwt-payload)", "var(--jwt-signature)"];
+const soft = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-const ACCENT = {
-  brand: "var(--accent)",
-  brandSoft: "var(--accent-soft, rgba(194, 65, 12, 0.08))",
-  brandBorder: "var(--accent-border, rgba(194, 65, 12, 0.35))",
-  header: "var(--accent)",
-  payload: "var(--accent)",
-  signature: "var(--accent)",
-  headerSoft: "var(--accent-soft, rgba(194, 65, 12, 0.10))",
-  payloadSoft: "var(--accent-soft, rgba(194, 65, 12, 0.10))",
-  signatureSoft: "var(--accent-soft, rgba(194, 65, 12, 0.10))",
-};
-
-/* ---------- Helpers ---------- */
-
-function safeStringify(obj) {
-  try {
-    return JSON.stringify(obj, null, 2);
-  } catch {
-    return "";
+/** Display name of the signing function for the "Verify signature" formula. */
+function signingFunctionName(alg) {
+  if (typeof alg !== "string") return "SIGN";
+  const bits = alg.slice(2);
+  switch (alg.slice(0, 2)) {
+    case "HS":
+      return `HMACSHA${bits}`;
+    case "RS":
+      return `RSASHA${bits}`;
+    case "PS":
+      return `RSAPSSSHA${bits}`;
+    case "ES":
+      return `ECDSASHA${bits}`;
+    default:
+      return alg === "EdDSA" ? "Ed25519" : alg;
   }
 }
 
-function asArray(v) {
-  if (Array.isArray(v)) return v;
-  if (v == null || v === "") return [];
-  return [String(v)];
+/* ---------- Hooks ---------- */
+
+/** Current time in seconds, refreshed every second while `active`. */
+function useNow(active) {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!active) return undefined;
+    const tick = () => setNow(Math.floor(Date.now() / 1000));
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [active]);
+  return now;
 }
 
 /* ---------- Small UI primitives ---------- */
 
-function Card({ children, className = "" }) {
-  return (
-    <div
-      className={`rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 ${className}`}
-    >
-      {children}
-    </div>
-  );
-}
-
-function SectionTitle({ icon: Icon, color, children, right }) {
-  return (
-    <div className="flex items-center justify-between mb-3">
-      <h3 className="text-xs font-bold uppercase tracking-wider opacity-70 flex items-center gap-2">
-        {Icon && (
-          <span
-            className="w-5 h-5 rounded-full flex items-center justify-center"
-            style={{ background: color, color: "white" }}
-          >
-            <Icon size={11} />
-          </span>
-        )}
-        {children}
-      </h3>
-      {right}
-    </div>
-  );
-}
-
-function MetaRow({ icon: Icon, label, value, mono = false }) {
-  return (
-    <div className="flex items-center justify-between py-1.5 text-xs">
-      <span className="flex items-center gap-2 opacity-70">
-        {Icon && <Icon size={12} />}
-        {label}
-      </span>
-      <span
-        className={`font-medium ${mono ? "font-mono" : ""} max-w-[60%] truncate text-right`}
-        title={typeof value === "string" ? value : undefined}
-      >
-        {value ?? "N/A"}
-      </span>
-    </div>
-  );
-}
-
-function CopyButton({ getValue }) {
+function CopyButton({ getValue, label = "Copy" }) {
   const [copied, setCopied] = useState(false);
   const handleCopy = async () => {
     try {
@@ -160,47 +108,215 @@ function CopyButton({ getValue }) {
   return (
     <button
       onClick={handleCopy}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all"
-      title="Copy"
+      className="flex items-center gap-1 px-2 py-1 text-[10px] font-medium normal-case tracking-normal rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
+      title={label}
     >
       <Copy size={11} />
-      {copied ? "Copied" : "Copy"}
+      {copied ? "Copied" : label}
     </button>
   );
 }
 
-function Pill({ children, color = ACCENT.brand }) {
+function Pill({ children, color = "var(--accent)" }) {
   return (
     <span
-      className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold uppercase tracking-wider"
-      style={{
-        background: `${color}1a`,
-        color,
-        border: `1px solid ${color}55`,
-      }}
+      className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold font-mono break-all"
+      style={{ background: soft(color), color, border: `1px solid ${soft(color, 35)}` }}
     >
       {children}
     </span>
   );
 }
 
+function PillList({ items, color, empty = "N/A" }) {
+  if (items.length === 0) return <span className="opacity-50">{empty}</span>;
+  return (
+    <div className="flex flex-wrap gap-1 justify-end">
+      {items.map((item, i) => (
+        <Pill key={`${i}-${item}`} color={color}>
+          {item}
+        </Pill>
+      ))}
+    </div>
+  );
+}
+
+function Row({ label, children }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-1.5 text-xs border-b border-[var(--border-color)] last:border-b-0">
+      <span className="opacity-60 flex-shrink-0">{label}</span>
+      <span className="text-right min-w-0 break-words">{children}</span>
+    </div>
+  );
+}
+
+/** A labelled panel; `color` tints the title like the matching token segment. */
+function Section({ title, subtitle, color, actions, children }) {
+  return (
+    <section className="rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] overflow-hidden">
+      <div className="flex items-center justify-between gap-2 px-4 py-2 border-b border-[var(--border-color)]">
+        <h3 className="text-[11px] font-bold uppercase tracking-wider" style={{ color }}>
+          {title}
+          {subtitle && <span className="ml-1 font-medium opacity-60 text-[var(--text-muted)]">{subtitle}</span>}
+        </h3>
+        <div className="flex items-center gap-2">{actions}</div>
+      </div>
+      <div className="p-4">{children}</div>
+    </section>
+  );
+}
+
+function ColoredJson({ text, color, placeholder }) {
+  if (!text) return <p className="text-xs italic text-[var(--text-muted)]">{placeholder}</p>;
+  return (
+    <pre className="m-0 text-[13px] leading-6 font-mono whitespace-pre-wrap break-all" style={{ color }}>
+      {text}
+    </pre>
+  );
+}
+
+/* ---------- Encoded token input (coloured by segment) ---------- */
+
+/**
+ * A textarea with transparent text laid over a <pre> that shows the same text
+ * coloured per segment (header.payload.signature). Both use identical font,
+ * padding and wrapping so the colours line up with the caret.
+ */
+function EncodedTokenInput({ value, onChange }) {
+  const backdropRef = useRef(null);
+  const syncScroll = (e) => {
+    if (backdropRef.current) backdropRef.current.scrollTop = e.target.scrollTop;
+  };
+
+  const parts = value.split(".");
+  const shared =
+    "p-4 m-0 font-mono text-[13px] leading-6 whitespace-pre-wrap break-all [scrollbar-gutter:stable]";
+
+  return (
+    <div className="relative rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] focus-within:ring-2 focus-within:ring-[var(--accent)] transition-shadow">
+      <pre
+        ref={backdropRef}
+        aria-hidden="true"
+        className={`${shared} absolute inset-0 overflow-hidden pointer-events-none`}
+      >
+        {parts.map((part, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && <span className="text-[var(--text-main)]">.</span>}
+            <span style={{ color: SEGMENT_COLORS[i] ?? "var(--text-muted)" }}>{part}</span>
+          </React.Fragment>
+        ))}
+        {/* keeps the backdrop as tall as the textarea when the text ends with a newline */}
+        {"\n"}
+      </pre>
+      <textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={syncScroll}
+        spellCheck={false}
+        autoCapitalize="off"
+        autoComplete="off"
+        aria-label="Encoded JWT"
+        placeholder="Paste a token here, e.g. eyJhbGciOi…  (a “Bearer ” prefix or quotes are fine)"
+        className={`${shared} relative block w-full h-80 overflow-y-auto resize-y bg-transparent text-transparent caret-[var(--text-main)] outline-none placeholder:text-[var(--text-muted)]`}
+      />
+    </div>
+  );
+}
+
+/* ---------- Verification banner ---------- */
+
+const VERIFY_LOOK = {
+  verified: { icon: ShieldCheck, color: "#16a34a", title: "Signature verified" },
+  invalid: { icon: ShieldAlert, color: "#dc2626", title: "Invalid signature" },
+  error: { icon: ShieldAlert, color: "#dc2626", title: "Could not verify" },
+  unsigned: { icon: ShieldAlert, color: "#d97706", title: "Unsigned token" },
+  "needs-key": { icon: ShieldQuestion, color: "var(--text-muted)", title: "Signature not verified" },
+  checking: { icon: Loader2, color: "var(--text-muted)", title: "Checking signature…" },
+};
+
+function VerifyBanner({ result }) {
+  const look = VERIFY_LOOK[result.status];
+  if (!look) return null;
+  const Icon = look.icon;
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-3 rounded-lg px-4 py-3 text-sm"
+      style={{ background: soft(look.color, 10), border: `1px solid ${soft(look.color, 35)}` }}
+    >
+      <Icon
+        size={18}
+        className={`flex-shrink-0 mt-0.5 ${result.status === "checking" ? "animate-spin" : ""}`}
+        style={{ color: look.color }}
+      />
+      <div>
+        <div className="font-semibold" style={{ color: look.color }}>
+          {look.title}
+        </div>
+        {result.message && result.status !== "verified" && (
+          <div className="text-xs opacity-80 mt-0.5">{result.message}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /* ---------- Main component ---------- */
 
 export default function JwtDecoder() {
-  const [token, setToken] = useState("");
+  const [input, setInput] = useState("");
+  const [secret, setSecret] = useState("");
+  const [secretIsBase64, setSecretIsBase64] = useState(false);
+  const [publicKey, setPublicKey] = useState("");
+  const [payloadView, setPayloadView] = useState("json"); // "json" | "claims"
+  // Last verification result, tagged with the inputs it was computed for
+  const [verification, setVerification] = useState({ inputs: null, result: null });
+  const fileInputRef = useRef(null);
 
-  const decoded = useMemo(() => decodeJwt(token), [token]);
-  const status = useMemo(
-    () => deriveTokenStatus(decoded.payload),
-    [decoded.payload],
-  );
+  const decoded = useMemo(() => decodeJwt(input), [input]);
+  const { header, payload } = decoded;
+  const hasInput = input.trim().length > 0;
 
-  const headerText = decoded.header
-    ? safeStringify(decoded.header)
-    : decoded.headerText || "";
-  const payloadText = decoded.payload
-    ? safeStringify(decoded.payload)
-    : decoded.payloadText || "";
+  // The payload can be any JSON value; only objects carry claims
+  const claims = payload && typeof payload === "object" && !Array.isArray(payload) ? payload : null;
+  const hasTimes = !!claims && ["exp", "nbf", "iat"].some((k) => k in claims);
+  const now = useNow(hasTimes);
+  const status = useMemo(() => deriveTokenStatus(payload, now), [payload, now]);
+
+  /* ---------- Signature verification (async, WebCrypto) ---------- */
+
+  const alg = header?.alg;
+  const keyKind = keyKindFor(alg);
+  const canVerify = !!header && decoded.parts.length === 3;
+  const verifyInputs = canVerify
+    ? JSON.stringify([decoded.token, secret, secretIsBase64, publicKey])
+    : null;
+
+  useEffect(() => {
+    if (!verifyInputs) return undefined;
+    let cancelled = false;
+    verifyJwt({
+      parts: decoded.parts,
+      alg,
+      kid: header?.kid,
+      secret,
+      secretIsBase64,
+      publicKey,
+    }).then((result) => {
+      if (!cancelled) setVerification({ inputs: verifyInputs, result });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // verifyInputs captures every value used here
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [verifyInputs]);
+
+  const verifyResult = !canVerify
+    ? { status: "idle" }
+    : verification.inputs === verifyInputs
+      ? verification.result
+      : { status: "checking", message: "" };
 
   /* ---------- Handlers ---------- */
 
@@ -208,503 +324,334 @@ export default function JwtDecoder() {
     const file = event.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (e) => setToken(String(e.target.result || ""));
+    reader.onload = (e) => setInput(String(e.target.result || ""));
     reader.readAsText(file);
     event.target.value = "";
   };
 
-  const handleLoadSample = () => setToken(SAMPLE_TOKEN);
-  const handleClear = () => setToken("");
-
-  const handleDecode = () => {
-    // Decoding happens reactively from `token`, but we expose a button so
-    // the layout matches the reference and gives a tactile feel.
-    setToken((t) => t.trim());
+  const handleLoadSample = async () => {
+    setInput(await buildSampleToken());
+    setSecret(SAMPLE_SECRET);
+    setSecretIsBase64(false);
   };
 
-  const handleCopyFull = async () => {
-    if (!token) return;
-    try {
-      await navigator.clipboard.writeText(token);
-    } catch {
-      /* ignore */
-    }
+  const handleClear = () => {
+    setInput("");
+    setSecret("");
+    setPublicKey("");
   };
 
   /* ---------- Derived display values ---------- */
 
-  const roles = asArray(decoded.payload?.roles);
-  const scopes = extractScopes(decoded.payload);
-  const wids = extractWids(decoded.payload);
+  const headerText = header ? JSON.stringify(header, null, 2) : decoded.headerText;
+  const payloadText = payload !== null ? JSON.stringify(payload, null, 2) : decoded.payloadText;
+  const showErrors = hasInput && decoded.errors.length > 0;
 
-  const statusMeta = (() => {
-    switch (status.state) {
-      case "active":
-        return { color: "#10b981", icon: CheckCircle2, label: "Active" };
-      case "expired":
-        return { color: "#ef4444", icon: AlertTriangle, label: "Expired" };
-      case "not-yet-valid":
-        return { color: "#f59e0b", icon: Clock, label: "Not yet valid" };
-      case "inactive":
-        return { color: "#6b7280", icon: AlertTriangle, label: "Inactive" };
-      default:
-        return { color: "#6b7280", icon: Info, label: "Unknown" };
-    }
-  })();
+  const statusLook = {
+    active: { color: "#16a34a", icon: ShieldCheck, label: "Not expired" },
+    expired: { color: "#dc2626", icon: AlertTriangle, label: "Expired" },
+    "not-yet-valid": { color: "#d97706", icon: Clock, label: "Not valid yet" },
+    inactive: { color: "#6b7280", icon: AlertTriangle, label: "Inactive" },
+    unknown: { color: "#6b7280", icon: Info, label: "Unknown" },
+  }[status.state];
+
+  const timeRow = (name, label) => {
+    const v = payload?.[name];
+    if (v === undefined) return <Row label={label}>N/A</Row>;
+    return (
+      <Row label={label}>
+        <span className="block">{formatUnixTime(v)}</span>
+        {typeof v === "number" && (
+          <span className="block text-[10px] opacity-60">{formatRelative(v, now)}</span>
+        )}
+      </Row>
+    );
+  };
 
   /* ---------- Render ---------- */
 
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)]">
-        {/* Header */}
-        <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)] bg-[var(--bg-primary)]">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <span
-                  className="w-9 h-9 rounded-lg flex items-center justify-center"
-                  style={{ background: ACCENT.brandSoft, color: ACCENT.brand }}
-                >
-                  <ShieldCheck size={20} />
-                </span>
-                <h1 className="text-2xl font-bold text-[var(--text-main)]">
-                  JWT Decoder
-                </h1>
-              </div>
-              <p className="text-xs opacity-60">
-                Decode and inspect JSON Web Tokens instantly.
+    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)] text-[var(--text-main)]">
+      {/* Title + toolbar */}
+      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)] flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <span
+              className="w-9 h-9 rounded-lg flex items-center justify-center"
+              style={{ background: soft("var(--accent)"), color: "var(--accent)" }}
+            >
+              <ShieldCheck size={20} />
+            </span>
+            <h1 className="text-2xl font-bold">JWT Decoder</h1>
+          </div>
+          <p className="text-xs opacity-60 flex items-center gap-1.5">
+            <Lock size={11} />
+            Decoding and verification run in your browser. Tokens and keys are never sent anywhere.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            accept=".jwt,.txt,application/jwt,text/plain"
+            onChange={handleUpload}
+          />
+          <button
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={14} /> Load from file
+          </button>
+          <button
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium text-white bg-[var(--accent)] hover:opacity-90 transition-all cursor-pointer"
+            onClick={handleLoadSample}
+          >
+            <Key size={14} /> Sample
+          </button>
+          <button
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={() => navigator.clipboard.writeText(decoded.token).catch(() => {})}
+            disabled={!decoded.token}
+          >
+            <Copy size={14} /> Copy token
+          </button>
+          <button
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={handleClear}
+            disabled={!hasInput}
+          >
+            <Trash2 size={14} /> Clear
+          </button>
+        </div>
+      </div>
+
+      {/* Two columns: Encoded | Decoded */}
+      <div className="px-6 py-5 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* ---------- Encoded ---------- */}
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-lg font-bold">Encoded</h2>
+            <span className="text-[11px] opacity-60">Paste a token</span>
+          </div>
+
+          <EncodedTokenInput value={input} onChange={setInput} />
+
+          {hasInput && decoded.notes.length > 0 && (
+            <ul className="text-[11px] text-[var(--text-muted)] space-y-0.5 -mt-2">
+              {decoded.notes.map((n) => (
+                <li key={n}>• {n}</li>
+              ))}
+            </ul>
+          )}
+
+          {showErrors && (
+            <ul className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 space-y-1">
+              {decoded.errors.map((e) => (
+                <li key={e} className="flex items-start gap-2">
+                  <AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /> {e}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <VerifyBanner result={verifyResult} />
+
+          {claims && (
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {/* Token status */}
+              <Section title="Token status">
+                <div className="flex items-center gap-3 mb-3">
+                  <span
+                    className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0"
+                    style={{ background: soft(statusLook.color, 15), color: statusLook.color }}
+                  >
+                    <statusLook.icon size={18} />
+                  </span>
+                  <div>
+                    <div className="text-sm font-bold" style={{ color: statusLook.color }}>
+                      {statusLook.label}
+                    </div>
+                    <div className="text-[11px] opacity-70">{status.message}</div>
+                  </div>
+                </div>
+                {status.warnings.length > 0 && (
+                  <ul className="mb-3 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 space-y-0.5">
+                    {status.warnings.map((w) => (
+                      <li key={w}>⚠ {w}</li>
+                    ))}
+                  </ul>
+                )}
+                {timeRow("iat", "Issued at (iat)")}
+                {timeRow("nbf", "Not before (nbf)")}
+                {timeRow("exp", "Expires (exp)")}
+              </Section>
+
+              {/* Summary */}
+              <Section title="Summary">
+                <Row label="Algorithm">{claimToText(header?.alg) || "N/A"}</Row>
+                <Row label="Type">{claimToText(header?.typ) || "N/A"}</Row>
+                {header?.kid !== undefined && <Row label="Key ID (kid)">{claimToText(header.kid)}</Row>}
+                <Row label="Issuer (iss)">{claimToText(payload.iss) || "N/A"}</Row>
+                <Row label="Subject (sub)">
+                  <span className="font-mono">{claimToText(payload.sub) || "N/A"}</span>
+                </Row>
+                <Row label="Audience (aud)">
+                  <PillList items={claimToList(payload.aud)} color="var(--jwt-payload)" />
+                </Row>
+                <Row label="Roles">
+                  <PillList items={claimToList(payload.roles)} />
+                </Row>
+                <Row label="Scopes">
+                  <PillList items={extractScopes(payload)} color="var(--jwt-signature)" />
+                </Row>
+                {extractWids(payload).length > 0 && (
+                  <Row label="WIDs">
+                    <PillList items={extractWids(payload)} />
+                  </Row>
+                )}
+                {payload.jti !== undefined && <Row label="JWT ID (jti)">{claimToText(payload.jti)}</Row>}
+              </Section>
+            </div>
+          )}
+        </div>
+
+        {/* ---------- Decoded ---------- */}
+        <div className="flex flex-col gap-4 min-w-0">
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-lg font-bold">Decoded</h2>
+            <span className="text-[11px] opacity-60">Updates as you type</span>
+          </div>
+
+          <Section
+            title="Header:"
+            subtitle="algorithm & token type"
+            color="var(--jwt-header)"
+            actions={<CopyButton getValue={() => headerText} />}
+          >
+            <ColoredJson text={headerText} color="var(--jwt-header)" placeholder="The decoded header appears here." />
+          </Section>
+
+          <Section
+            title="Payload:"
+            subtitle="data"
+            color="var(--jwt-payload)"
+            actions={
+              <>
+                <div className="flex items-center rounded-md border border-[var(--border-color)] overflow-hidden text-[10px] font-medium normal-case tracking-normal">
+                  {[
+                    ["json", "JSON"],
+                    ["claims", "Claims"],
+                  ].map(([id, label]) => (
+                    <button
+                      key={id}
+                      onClick={() => setPayloadView(id)}
+                      className={`px-2 py-1 cursor-pointer transition-colors ${
+                        payloadView === id
+                          ? "bg-[var(--accent)] text-white"
+                          : "bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <CopyButton getValue={() => payloadText} />
+              </>
+            }
+          >
+            {payloadView === "json" || !claims ? (
+              <ColoredJson text={payloadText} color="var(--jwt-payload)" placeholder="The decoded payload appears here." />
+            ) : (
+              <table className="w-full text-xs">
+                <tbody>
+                  {Object.entries(payload).map(([name, value]) => (
+                    <tr key={name} className="border-b border-[var(--border-color)] last:border-b-0 align-top">
+                      <td className="py-1.5 pr-3 font-mono font-semibold" style={{ color: "var(--jwt-payload)" }}>
+                        {name}
+                      </td>
+                      <td className="py-1.5 pr-3 font-mono break-all">
+                        {claimToText(value)}
+                        {TIME_CLAIMS.has(name) && typeof value === "number" && (
+                          <span className="block font-sans text-[10px] opacity-60">
+                            {formatUnixTime(value)} · {formatRelative(value, now)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-1.5 text-[11px] opacity-60">{CLAIM_DESCRIPTIONS[name] ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Section>
+
+          <Section
+            title="Verify signature"
+            color="var(--jwt-signature)"
+            actions={decoded.signature && <CopyButton getValue={() => decoded.signature} label="Copy signature" />}
+          >
+            {!header ? (
+              <p className="text-xs italic text-[var(--text-muted)]">
+                Paste a token to verify its signature.
               </p>
-            </div>
-
-            {/* Privacy banner — mirrors the reference */}
-            <div
-              className="hidden md:flex items-start gap-3 px-4 py-3 rounded-lg border"
-              style={{
-                background: ACCENT.brandSoft,
-                borderColor: ACCENT.brandBorder,
-                color: "var(--text-main)",
-              }}
-            >
-              <span
-                className="w-9 h-9 rounded-full flex items-center justify-center"
-                style={{ background: ACCENT.payloadSoft, color: ACCENT.payload }}
-              >
-                <Lock size={18} />
-              </span>
-              <div className="text-xs leading-tight">
-                <div
-                  className="font-semibold mb-0.5"
-                  style={{ color: ACCENT.payload }}
-                >
-                  Your token stays in your browser.
+            ) : keyKind === "none" || keyKind === "unsupported" ? (
+              <p className="text-xs" style={{ color: "var(--jwt-signature)" }}>
+                {keyKind === "none"
+                  ? 'This token uses alg "none": it has no signature to verify.'
+                  : alg === undefined
+                    ? 'The header has no "alg", so the signature can\'t be checked.'
+                    : `Algorithm "${claimToText(alg)}" is not supported for verification.`}
+              </p>
+            ) : (
+              <div className="font-mono text-[13px] leading-6" style={{ color: "var(--jwt-signature)" }}>
+                <div>{signingFunctionName(alg)}(</div>
+                <div className="pl-5">
+                  base64UrlEncode(header) + "." +
+                  <br />
+                  base64UrlEncode(payload),
                 </div>
-                <div className="opacity-70">
-                  JSONPort does not send your token to any server.
+                <div className="pl-5 py-1">
+                  {keyKind === "secret" ? (
+                    <>
+                      <input
+                        type="text"
+                        value={secret}
+                        onChange={(e) => setSecret(e.target.value)}
+                        placeholder="your secret"
+                        spellCheck={false}
+                        autoComplete="off"
+                        aria-label="Secret"
+                        className="w-full px-2 py-1.5 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-main)] outline-none focus:ring-2 focus:ring-[var(--accent)]"
+                      />
+                      <label className="mt-1.5 flex items-center gap-2 font-sans text-[11px] text-[var(--text-main)] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={secretIsBase64}
+                          onChange={(e) => setSecretIsBase64(e.target.checked)}
+                          className="accent-[var(--accent)]"
+                        />
+                        Secret is base64 encoded
+                      </label>
+                    </>
+                  ) : (
+                    <textarea
+                      value={publicKey}
+                      onChange={(e) => setPublicKey(e.target.value)}
+                      placeholder={"Public key: -----BEGIN PUBLIC KEY----- …\nor a JWK / JWKS (JSON)"}
+                      spellCheck={false}
+                      aria-label="Public key"
+                      className="w-full h-28 px-2 py-1.5 text-[11px] leading-4 rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-main)] outline-none focus:ring-2 focus:ring-[var(--accent)] resize-y"
+                    />
+                  )}
                 </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Toolbar */}
-        <div className="flex items-center justify-between px-6 py-2 border-b border-[var(--border-color)] bg-[var(--bg-primary)]">
-          <div className="flex items-center gap-2">
-            <input
-              type="file"
-              id="jwt-file-upload"
-              className="hidden"
-              accept=".jwt,.txt,application/jwt,text/plain"
-              onChange={handleUpload}
-            />
-            <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all"
-              onClick={() => document.getElementById("jwt-file-upload").click()}
-            >
-              <Upload size={14} />
-              <span>Load from file</span>
-            </button>
-            <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium text-white transition-all"
-              style={{ background: ACCENT.brand }}
-              onClick={handleLoadSample}
-            >
-              <Key size={14} />
-              <span>Load Sample Token</span>
-            </button>
-            <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all"
-              onClick={handleDecode}
-              disabled={!token}
-            >
-              <ShieldCheck size={14} />
-              <span>Decode JWT</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-red-100 text-red-600 hover:bg-red-200 transition-all"
-              onClick={handleClear}
-              disabled={!token}
-            >
-              <Trash2 size={14} />
-              <span>Clear</span>
-            </button>
-            <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all"
-              onClick={handleCopyFull}
-              disabled={!token}
-            >
-              <Copy size={14} />
-              <span>Copy Full Token</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Token input */}
-        <div className="px-6 pt-4">
-          <Card>
-            <SectionTitle icon={Key} color={ACCENT.brand}>
-              Paste your JWT token
-            </SectionTitle>
-            <textarea
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
-              spellCheck={false}
-              className="w-full font-mono text-xs leading-relaxed bg-[var(--bg-primary)] border border-[var(--border-color)] rounded-md p-3 outline-none focus:ring-2 resize-y"
-              style={{ minHeight: 110, "--tw-ring-color": ACCENT.brand }}
-            />
-            {decoded.error && (
-              <div className="mt-3 flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
-                <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                <span>{decoded.error}</span>
+                <div>)</div>
               </div>
             )}
-          </Card>
+          </Section>
         </div>
-
-        {/* Legend / segment dots */}
-        <div className="px-6 pt-4 flex items-center gap-6 text-xs">
-          <div className="flex items-center gap-2">
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ background: ACCENT.header }}
-            />
-            <span className="font-semibold" style={{ color: ACCENT.header }}>
-              Header
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ background: ACCENT.payload }}
-            />
-            <span className="font-semibold" style={{ color: ACCENT.payload }}>
-              Payload
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span
-              className="w-2.5 h-2.5 rounded-full"
-              style={{ background: ACCENT.signature }}
-            />
-            <span className="font-semibold" style={{ color: ACCENT.signature }}>
-              Signature
-            </span>
-          </div>
-        </div>
-
-        {/* Decoded panes */}
-        <div className="px-6 pt-3 grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* Header */}
-          <Card className="flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ background: ACCENT.header }}
-                />
-                <span style={{ color: ACCENT.header }}>Header</span>
-              </h3>
-              <CopyButton getValue={() => headerText} />
-            </div>
-            <div
-              className="rounded-md border overflow-hidden"
-              style={{ borderColor: ACCENT.brandBorder, background: "var(--bg-primary)" }}
-            >
-              <Editor
-                height="220px"
-                defaultLanguage="json"
-                theme="vs"
-                value={headerText || "// Paste a JWT to view its header"}
-                options={{
-                  readOnly: true,
-                  minimap: { enabled: false },
-                  fontSize: 12,
-                  wordWrap: "on",
-                  lineNumbers: "on",
-                  automaticLayout: true,
-                  scrollBeyondLastLine: false,
-                }}
-              />
-            </div>
-          </Card>
-
-          {/* Payload */}
-          <Card className="flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ background: ACCENT.payload }}
-                />
-                <span style={{ color: ACCENT.payload }}>Payload</span>
-              </h3>
-              <CopyButton getValue={() => payloadText} />
-            </div>
-            <div
-              className="rounded-md border overflow-hidden"
-              style={{ borderColor: ACCENT.brandBorder, background: "var(--bg-primary)" }}
-            >
-              <Editor
-                height="220px"
-                defaultLanguage="json"
-                theme="vs"
-                value={payloadText || "// Paste a JWT to view its payload"}
-                options={{
-                  readOnly: true,
-                  minimap: { enabled: false },
-                  fontSize: 12,
-                  wordWrap: "on",
-                  lineNumbers: "on",
-                  automaticLayout: true,
-                  scrollBeyondLastLine: false,
-                }}
-              />
-            </div>
-          </Card>
-
-          {/* Signature */}
-          <Card className="flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
-                <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ background: ACCENT.signature }}
-                />
-                <span style={{ color: ACCENT.signature }}>Signature</span>
-              </h3>
-              <CopyButton getValue={() => decoded.signature} />
-            </div>
-            <div
-              className="rounded-md border p-3 font-mono text-xs break-all"
-              style={{
-                borderColor: ACCENT.brandBorder,
-                background: ACCENT.signatureSoft,
-              }}
-            >
-              {decoded.signature || "—"}
-            </div>
-            <div
-              className="mt-3 rounded-md p-3 text-xs leading-relaxed"
-              style={{
-                background: ACCENT.brandSoft,
-                border: `1px solid ${ACCENT.brandBorder}`,
-                color: "var(--text-main)",
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: ACCENT.brand }} />
-                <div>
-                  <div className="font-semibold mb-0.5" style={{ color: ACCENT.brand }}>
-                    This is the digital signature of the token.
-                  </div>
-                  <div className="opacity-70">
-                    JWT decoding does not verify the signature.
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {/* Bottom row: Status / Info / Important Claims / Permissions */}
-        <div className="px-6 pt-4 grid grid-cols-1 lg:grid-cols-4 gap-4 pb-6">
-          {/* Token Status */}
-          <Card>
-            <SectionTitle icon={ShieldCheck} color={ACCENT.brand}>
-              Token Status
-            </SectionTitle>
-            <div className="flex items-center gap-3 mb-3">
-              <span
-                className="w-9 h-9 rounded-full flex items-center justify-center"
-                style={{ background: `${statusMeta.color}1a`, color: statusMeta.color }}
-              >
-                <statusMeta.icon size={18} />
-              </span>
-              <div>
-                <div className="text-sm font-bold" style={{ color: statusMeta.color }}>
-                  {statusMeta.label}
-                </div>
-                <div className="text-[11px] opacity-70">{status.message}</div>
-              </div>
-            </div>
-            <div className="border-t border-[var(--border-color)] pt-3 space-y-0.5">
-              <MetaRow icon={Calendar} label="Issued At (iat)" value={formatUnixTime(decoded.payload?.iat)} />
-              <MetaRow icon={Calendar} label="Not Before (nbf)" value={formatUnixTime(decoded.payload?.nbf)} />
-              <MetaRow icon={Calendar} label="Expires At (exp)" value={formatUnixTime(decoded.payload?.exp)} />
-              <MetaRow
-                icon={Clock}
-                label="Remaining Time"
-                value={
-                  typeof decoded.payload?.exp === "number"
-                    ? formatDurationFromNow(decoded.payload.exp)
-                    : "N/A"
-                }
-              />
-            </div>
-          </Card>
-
-          {/* Token Information */}
-          <Card>
-            <SectionTitle icon={Info} color={ACCENT.brand}>
-              Token Information
-            </SectionTitle>
-            <div className="space-y-0.5">
-              <MetaRow icon={Key} label="Algorithm" value={decoded.header?.alg ?? "N/A"} />
-              <MetaRow icon={Hash} label="Token Type" value={decoded.header?.typ ?? "N/A"} />
-              <MetaRow icon={Building} label="Issuer (iss)" value={decoded.payload?.iss ?? "N/A"} />
-              <MetaRow icon={Globe} label="Audience (aud)" value={decoded.payload?.aud ?? "N/A"} />
-              <MetaRow icon={User} label="Subject (sub)" value={decoded.payload?.sub ?? "N/A"} />
-              <MetaRow icon={Hash} label="JWT ID (jti)" value={decoded.payload?.jti ?? "N/A"} />
-            </div>
-          </Card>
-
-          {/* Important Claims */}
-          <Card>
-            <SectionTitle icon={Lightbulb} color={ACCENT.brand}>
-              Important Claims
-            </SectionTitle>
-            <div className="space-y-0.5">
-              <MetaRow icon={User} label="User ID (sub)" value={decoded.payload?.sub ?? "N/A"} mono />
-              <div className="flex items-start justify-between py-1.5 text-xs gap-3">
-                <span className="flex items-center gap-2 opacity-70 flex-shrink-0">
-                  <Building size={12} /> Roles (roles)
-                </span>
-                <div className="flex flex-wrap gap-1 justify-end max-w-[60%]">
-                  {roles.length === 0 ? (
-                    <span className="opacity-50">N/A</span>
-                  ) : (
-                    roles.map((r) => <Pill key={r}>{r}</Pill>)
-                  )}
-                </div>
-              </div>
-              <div className="flex items-start justify-between py-1.5 text-xs gap-3">
-                <span className="flex items-center gap-2 opacity-70 flex-shrink-0">
-                  <Globe size={12} /> Scopes (scope / scp)
-                </span>
-                <div className="flex flex-wrap gap-1 justify-end max-w-[60%]">
-                  {scopes.length === 0 ? (
-                    <span className="opacity-50">N/A</span>
-                  ) : (
-                    scopes.map((s) => (
-                      <Pill key={s} color={ACCENT.payload}>
-                        {s}
-                      </Pill>
-                    ))
-                  )}
-                </div>
-              </div>
-              <MetaRow
-                icon={Hash}
-                label="WID (wid)"
-                value={decoded.payload?.wid ?? "N/A"}
-                mono
-              />
-              {wids.length > 0 && (
-                <div className="flex items-start justify-between py-1.5 text-xs gap-3">
-                  <span className="flex items-center gap-2 opacity-70 flex-shrink-0">
-                    <Hash size={12} /> WIDs (wids)
-                  </span>
-                  <div className="flex flex-wrap gap-1 justify-end max-w-[60%]">
-                    {wids.map((w) => (
-                      <Pill key={w}>{w}</Pill>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <MetaRow
-                icon={Building}
-                label="Issuer (iss)"
-                value={decoded.payload?.iss ?? "N/A"}
-              />
-              <MetaRow
-                icon={Globe}
-                label="Audience (aud)"
-                value={decoded.payload?.aud ?? "N/A"}
-              />
-            </div>
-          </Card>
-
-          {/* Permissions Overview */}
-          <Card>
-            <SectionTitle icon={FileSignature} color={ACCENT.brand}>
-              Permissions Overview
-            </SectionTitle>
-            <div className="mb-3">
-              <div className="text-xs font-semibold mb-1">Roles</div>
-              <div className="flex flex-wrap gap-1">
-                {roles.length === 0 ? (
-                  <span className="text-[11px] opacity-50">No roles declared.</span>
-                ) : (
-                  roles.map((r) => <Pill key={r}>{r}</Pill>)
-                )}
-              </div>
-              <p className="text-[11px] opacity-60 mt-1">
-                Roles determine the level of access granted to the user.
-              </p>
-            </div>
-            <div>
-              <div className="text-xs font-semibold mb-1">Scopes</div>
-              <div className="flex flex-wrap gap-1">
-                {scopes.length === 0 ? (
-                  <span className="text-[11px] opacity-50">No scopes declared.</span>
-                ) : (
-                  scopes.map((s) => (
-                    <Pill key={s} color={ACCENT.payload}>
-                      {s}
-                    </Pill>
-                  ))
-                )}
-              </div>
-              <p className="text-[11px] opacity-60 mt-1">
-                Scopes define the specific actions this token is allowed to perform.
-              </p>
-            </div>
-          </Card>
-        </div>
-
-        {/* Tip footer */}
-        <div className="px-6 pb-6">
-          <div
-            className="rounded-lg p-3 flex items-start gap-3 text-xs"
-            style={{
-              background: ACCENT.brandSoft,
-              border: `1px solid ${ACCENT.brandBorder}`,
-            }}
-          >
-            <Lightbulb size={16} className="mt-0.5 flex-shrink-0" style={{ color: ACCENT.brand }} />
-            <div className="opacity-90">
-              <span className="font-semibold">Tip:</span> Look for{" "}
-              <span className="font-mono" style={{ color: ACCENT.brand }}>roles</span>,{" "}
-              <span className="font-mono" style={{ color: ACCENT.brand }}>wid</span>{" "}
-              (workforce ID), and{" "}
-              <span className="font-mono" style={{ color: ACCENT.brand }}>scope</span> to
-              understand what this token is allowed to do and which user/session it
-              belongs to.
-            </div>
-          </div>
-        </div>
+      </div>
     </div>
   );
 }

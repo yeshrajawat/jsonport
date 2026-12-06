@@ -12,6 +12,7 @@ import UrlViewer from "./components/UrlViewer";
 import StringJsonViewer from "./components/StringJsonViewer";
 import Docs from "./components/Docs";
 import Changelog from "./components/Changelog";
+import RouteErrorBoundary from "./components/ErrorBoundary";
 
 /**
  * Main App shell implementing the 3-column IDE layout.
@@ -30,6 +31,7 @@ function App() {
 
             {/* Main Content Area */}
             <main className="flex-1 relative overflow-hidden bg-[var(--bg-primary)]">
+              <RouteErrorBoundary>
               <Routes>
                 <Route path="/" element={<JsonViewer />} />
                 <Route path="/diff" element={<JsonDiffViewer />} />
@@ -41,6 +43,7 @@ function App() {
                 <Route path="/docs" element={<Docs />} />
                 <Route path="/changelog" element={<Changelog />} />
               </Routes>
+              </RouteErrorBoundary>
             </main>
           </div>
         </div>

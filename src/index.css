@@ -62,3 +62,24 @@
   --accent: #ea580c;
   --border-color: #fed7aa;
 }
+
+/* JWT segment colours (header / payload / signature).
+   Header follows the theme accent; payload and signature are fixed hues
+   tuned per light / dark background so all three stay distinct and readable. */
+:root {
+  --jwt-header: var(--accent);
+  --jwt-payload: #7c3aed;
+  --jwt-signature: #0369a1;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --jwt-payload: #c4b5fd;
+  --jwt-signature: #7dd3fc;
+}
+
+[data-theme="aurora"] {
+  /* aurora's accent is already violet; move the payload to pink */
+  --jwt-payload: #f9a8d4;
+}
