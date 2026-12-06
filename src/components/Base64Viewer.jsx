@@ -213,7 +213,7 @@ export default function Base64Viewer() {
         <div className="flex items-center gap-3 mb-1">
           <span
             className="w-9 h-9 rounded-lg flex items-center justify-center"
-            style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent)" }}
+            style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent-icon)" }}
           >
             <Lock size={20} />
           </span>
@@ -254,7 +254,7 @@ export default function Base64Viewer() {
                 <Download size={11} /> Download
               </button>
               <button
-                className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
+                className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
                 onClick={handleClear}
               >
                 <Trash2 size={11} /> Clear
@@ -307,13 +307,13 @@ export default function Base64Viewer() {
                 <div className="h-44 rounded-md border-2 border-dashed border-[var(--border-color)] bg-[var(--bg-primary)] flex flex-col items-center justify-center gap-2 text-center px-4">
                   {file ? (
                     <>
-                      <FileUp size={22} className="text-[var(--accent)]" />
+                      <FileUp size={22} className="text-[var(--accent-icon)]" />
                       <div className="text-xs font-semibold break-all">{file.name}</div>
                       <div className="text-[10px] opacity-60">
                         {formatBytes(file.size)} · {file.type || detectFileType(file.bytes)?.label || "unknown type"}
                       </div>
                       {file.size > LARGE_FILE_BYTES && (
-                        <div className="text-[10px] text-amber-700">Large file: the output will be about {formatBytes(Math.ceil(file.size / 3) * 4)}.</div>
+                        <div className="text-[10px] text-[var(--warning)]">Large file: the output will be about {formatBytes(Math.ceil(file.size / 3) * 4)}.</div>
                       )}
                       <div className="flex gap-2">
                         <button className={smallButtonClass} onClick={() => fileInputRef.current?.click()}>
@@ -427,7 +427,7 @@ export default function Base64Viewer() {
                     : ""}
                 </Counter>
                 {outputValue.length > DISPLAY_LIMIT && (
-                  <span className="text-[10px] text-amber-700">Showing the first 1,000,000 characters; Copy and Download include everything.</span>
+                  <span className="text-[10px] text-[var(--warning)]">Showing the first 1,000,000 characters; Copy and Download include everything.</span>
                 )}
               </div>
 
@@ -514,7 +514,7 @@ export default function Base64Viewer() {
               }}
             >
               <div className="flex items-start gap-2">
-                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent)" }} />
+                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
                 <div>
                   <div className="font-semibold mb-0.5" style={{ color: "var(--accent)" }}>
                     What is Base64?

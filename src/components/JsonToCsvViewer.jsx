@@ -20,6 +20,7 @@ import {
   WHOLE_OBJECT,
 } from "../utils/jsonToCsv";
 import CsvGrid from "./CsvGrid";
+import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
 import SaveFileDialog from "./SaveFileDialog";
 import { downloadText } from "../utils/fileName";
 
@@ -101,6 +102,7 @@ function buildWarnings(result) {
  * A right context panel holds conversion options and metadata.
  */
 export default function JsonToCsvViewer() {
+  const { theme } = useTheme();
   const [jsonText, setJsonText] = useState("");
   const [csvText, setCsvText] = useState("");
   const [rows, setRows] = useState([]);
@@ -306,7 +308,7 @@ export default function JsonToCsvViewer() {
               <span>Download</span>
             </button>
             <button
-              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-red-100 text-red-600 hover:bg-red-200 transition-all"
+              className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all"
               onClick={handleClear}
             >
               <Trash2 size={14} />
@@ -320,15 +322,15 @@ export default function JsonToCsvViewer() {
           <div
             className={`px-4 py-2 text-xs border-b border-[var(--border-color)] ${
               error
-                ? "bg-red-50 text-red-700"
-                : "bg-green-50 text-green-700"
+                ? "bg-[var(--danger-soft)] text-[var(--danger)]"
+                : "bg-[var(--success-soft)] text-[var(--success)]"
             }`}
           >
             {error || success}
           </div>
         )}
         {!error && warnings.length > 0 && (
-          <ul className="px-4 py-2 text-xs border-b border-[var(--border-color)] bg-amber-50 text-amber-800 space-y-0.5">
+          <ul className="px-4 py-2 text-xs border-b border-[var(--border-color)] bg-[var(--warning-soft)] text-[var(--warning)] space-y-0.5">
             {warnings.map((w) => (
               <li key={w}>⚠ {w}</li>
             ))}
@@ -374,9 +376,10 @@ export default function JsonToCsvViewer() {
             {/* Kept mounted while minimised so undo history and cursor survive */}
             <div className={`flex-1 min-h-0 ${showInputEditor ? "" : "hidden"}`}>
               <Editor
+                beforeMount={defineMonacoThemes}
                 height="100%"
                 defaultLanguage="json"
-                theme="vs"
+                theme={monacoThemeFor(theme)}
                 value={jsonText}
                 onChange={(v) => {
                   setJsonText(v || "");
@@ -401,7 +404,7 @@ export default function JsonToCsvViewer() {
                 <span>CSV Output</span>
                 <span className="flex items-center gap-3 normal-case font-normal tracking-normal">
                   {outputStale && (
-                    <span className="text-amber-600 font-medium">
+                    <span className="text-[var(--warning)] font-medium">
                       Input changed — click Convert to refresh
                     </span>
                   )}

@@ -80,9 +80,9 @@ export default function ContextPanel({
         </button>
         <button className={railBtn} title={status === "invalid" ? "Problems" : "Validation"} onClick={onToggleCollapsed}>
           {status === "invalid" ? (
-            <XCircle size={16} className="text-red-600" />
+            <XCircle size={16} className="text-[var(--danger)]" />
           ) : status === "valid" ? (
-            <CheckCircle2 size={16} className="text-green-600" />
+            <CheckCircle2 size={16} className="text-[var(--success)]" />
           ) : (
             <CheckCircle2 size={16} />
           )}
@@ -178,7 +178,7 @@ export default function ContextPanel({
           {status === "empty" && <p className="text-[11px] opacity-60">Paste, upload or drop a JSON file.</p>}
 
           {status === "valid" && (
-            <div className="p-3 rounded-md border flex items-start gap-2 bg-green-50 border-green-200 text-green-800">
+            <div className="p-3 rounded-md border flex items-start gap-2 bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]">
               <CheckCircle2 size={15} className="mt-0.5 flex-shrink-0" />
               <span className="text-xs font-semibold">Valid JSON</span>
             </div>
@@ -187,7 +187,7 @@ export default function ContextPanel({
           {status === "invalid" && (
             <>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-red-700">
+                <span className="text-xs font-semibold text-[var(--danger)]">
                   {errors.length} problem{errors.length === 1 ? "" : "s"}
                 </span>
                 <button
@@ -197,12 +197,12 @@ export default function ContextPanel({
                   <Wrench size={11} /> Repair JSON
                 </button>
               </div>
-              <ul className="max-h-48 overflow-y-auto rounded-md border border-red-200 bg-red-50 text-red-800">
+              <ul className="max-h-48 overflow-y-auto rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]">
                 {errors.map((e, i) => (
                   <li
                     key={`${e.offset}-${i}`}
                     onClick={() => onProblemClick(e)}
-                    className="px-2 py-1.5 text-[11px] border-b border-red-200 last:border-b-0 hover:bg-red-100 cursor-pointer"
+                    className="px-2 py-1.5 text-[11px] border-b border-[var(--danger-border)] last:border-b-0 hover:bg-[var(--danger-muted)] cursor-pointer"
                   >
                     <span className="font-mono opacity-70 mr-1.5">
                       {e.line}:{e.column}
@@ -215,12 +215,12 @@ export default function ContextPanel({
           )}
 
           {duplicates.length > 0 && (
-            <ul className="mt-2 max-h-32 overflow-y-auto rounded-md border border-amber-200 bg-amber-50 text-amber-800">
+            <ul className="mt-2 max-h-32 overflow-y-auto rounded-md border border-[var(--warning-border)] bg-[var(--warning-soft)] text-[var(--warning)]">
               {duplicates.map((d) => (
                 <li
                   key={d.offset}
                   onClick={() => onProblemClick(d)}
-                  className="px-2 py-1.5 text-[11px] border-b border-amber-200 last:border-b-0 hover:bg-amber-100 cursor-pointer"
+                  className="px-2 py-1.5 text-[11px] border-b border-[var(--warning-border)] last:border-b-0 hover:bg-[var(--warning-muted)] cursor-pointer"
                 >
                   <AlertTriangle size={11} className="inline mr-1 -mt-0.5" />
                   <span className="font-mono opacity-70 mr-1.5">

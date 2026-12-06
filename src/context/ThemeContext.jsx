@@ -1,34 +1,47 @@
-import React, { createContext, useContext, useState, useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { DARK_THEMES, THEME_STORAGE_KEY, ThemeContext } from "./theme";
 
-const ThemeContext = createContext();
+const systemDark = () => window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+
+function readPreference() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) || "system";
+  } catch {
+    return "system";
+  }
+}
 
 /**
- * ThemeProvider manages the global visual state of the application.
- * It handles theme persistence via localStorage.
+ * Holds the user's theme choice ("light", "dark", "system" or one of the
+ * extra themes in index.css), saves it, and applies it as <html data-theme>.
+ * index.html applies the saved theme before React starts, so there's no flash.
  */
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(() => {
-    return localStorage.getItem("jsonport-theme") || "light";
-  });
+  const [preference, setPreference] = useState(readPreference);
+  const [osDark, setOsDark] = useState(systemDark);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onChange = (e) => setOsDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const theme = preference === "system" ? (osDark ? "dark" : "light") : preference;
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("jsonport-theme", theme);
-  }, [theme]);
-
-  /**
-   * Updates the current theme.
-   * @param {string} newTheme - The theme key (e.g., 'dark', 'forest', 'sunset').
-   */
-  const updateTheme = (newTheme) => {
-    setTheme(newTheme);
-  };
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, preference);
+    } catch {
+      /* storage unavailable */
+    }
+  }, [theme, preference]);
 
   return (
-    <ThemeContext.Provider value={{ theme, updateTheme }}>
+    <ThemeContext.Provider value={{ theme, preference, setPreference, isDark: DARK_THEMES.has(theme) }}>
       {children}
     </ThemeContext.Provider>
   );
 }
-
-export const useTheme = () => useContext(ThemeContext);

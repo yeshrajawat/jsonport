@@ -19,7 +19,7 @@
   --bg-tertiary: #334155;
   --text-main: #f1f5f9;
   --text-muted: #94a3b8;
-  --accent: #fb923c;
+  --accent: #c2410c; /* same as light: dark mode keeps the brand colour */
   --border-color: #334155;
 }
 
@@ -61,6 +61,56 @@
   --text-muted: #fb923c;
   --accent: #ea580c;
   --border-color: #fed7aa;
+}
+
+/* Icon colour for tool logos and info icons: the accent in light themes,
+   a light tint of it in dark themes so icons stand out on dark backgrounds. */
+:root {
+  --accent-icon: var(--accent);
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  --accent-icon: #fdba74;
+}
+
+/* Status colours (errors, success, warnings, info). Use these instead of
+   fixed Tailwind colours so messages stay readable on dark backgrounds. */
+:root {
+  color-scheme: light;
+  --danger: #b91c1c;
+  --danger-soft: #fef2f2;
+  --danger-muted: #fee2e2;
+  --danger-strong: #fecaca;
+  --danger-border: #fecaca;
+  --success: #15803d;
+  --success-soft: #f0fdf4;
+  --success-border: #bbf7d0;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --warning-muted: #fef3c7;
+  --warning-border: #fde68a;
+  --info: #1d4ed8;
+}
+
+[data-theme="dark"],
+[data-theme="forest"],
+[data-theme="aurora"] {
+  color-scheme: dark; /* native scrollbars, selects and checkboxes */
+  --danger: #fca5a5;
+  --danger-soft: rgb(239 68 68 / 0.12);
+  --danger-muted: rgb(239 68 68 / 0.2);
+  --danger-strong: rgb(239 68 68 / 0.32);
+  --danger-border: rgb(239 68 68 / 0.4);
+  --success: #86efac;
+  --success-soft: rgb(34 197 94 / 0.12);
+  --success-border: rgb(34 197 94 / 0.4);
+  --warning: #fcd34d;
+  --warning-soft: rgb(245 158 11 / 0.12);
+  --warning-muted: rgb(245 158 11 / 0.2);
+  --warning-border: rgb(245 158 11 / 0.4);
+  --info: #93c5fd;
 }
 
 /* JWT segment colours (header / payload / signature).
@@ -109,3 +159,14 @@
   border-left: 2px solid #dc2626;
   margin-left: -1px;
 }
+
+/* Diff page: JSON-mode change highlights (Monaco decorations) */
+.jd-added { background: rgba(34, 197, 94, 0.22); }
+.jd-removed { background: rgba(239, 68, 68, 0.22); }
+.jd-changed { background: rgba(245, 158, 11, 0.28); }
+.jd-moved { background: rgba(59, 130, 246, 0.22); }
+.jd-added-gutter, .jd-removed-gutter, .jd-changed-gutter, .jd-moved-gutter { width: 3px !important; margin-left: 3px; }
+.jd-added-gutter { background: #22c55e; }
+.jd-removed-gutter { background: #ef4444; }
+.jd-changed-gutter { background: #f59e0b; }
+.jd-moved-gutter { background: #3b82f6; }

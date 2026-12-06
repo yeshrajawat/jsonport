@@ -203,7 +203,7 @@ export default function UrlViewer() {
             <div className="flex items-center gap-3 mb-1">
               <span
                 className="w-9 h-9 rounded-lg flex items-center justify-center"
-                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent)" }}
+                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent-icon)" }}
               >
                 <Link2 size={20} />
               </span>
@@ -263,7 +263,7 @@ export default function UrlViewer() {
           {/* Toolbar */}
           <div className="flex items-center justify-end gap-2 mb-3">
             <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
               onClick={handleClear}
             >
               <Trash2 size={11} /> Clear
@@ -353,7 +353,7 @@ export default function UrlViewer() {
               </div>
 
               {mode === "decode" && decodeInput && !decodedOutput.ok && (
-                <div className="mt-3 flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                <div className="mt-3 flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
                   <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
                   <span>{decodedOutput.error}</span>
                 </div>
@@ -394,7 +394,7 @@ export default function UrlViewer() {
               }}
             >
               <div className="flex items-start gap-2">
-                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent)" }} />
+                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
                 <div>
                   <div className="font-semibold mb-0.5" style={{ color: "var(--accent)" }}>
                     About URL encoding
@@ -422,7 +422,7 @@ export default function UrlViewer() {
                 Decode a URL above to see its components here.
               </p>
             ) : !parsed.ok ? (
-              <div className="flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+              <div className="flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
                 <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
                 <span>{parsed.error}</span>
               </div>

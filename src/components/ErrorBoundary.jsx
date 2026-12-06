@@ -24,7 +24,7 @@ export class ErrorBoundary extends React.Component {
     if (!this.state.error) return this.props.children;
     return (
       <div className="h-full w-full flex items-center justify-center p-8">
-        <div className="max-w-md rounded-lg border border-red-200 bg-red-50 text-red-800 p-5">
+        <div className="max-w-md rounded-lg border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)] p-5">
           <div className="flex items-center gap-2 font-semibold mb-2">
             <AlertTriangle size={16} /> Something went wrong in this tool
           </div>
@@ -33,7 +33,7 @@ export class ErrorBoundary extends React.Component {
           </p>
           <button
             onClick={() => this.setState({ error: null })}
-            className="px-3 py-1.5 rounded-md text-xs font-medium bg-white border border-red-200 hover:bg-red-100 cursor-pointer"
+            className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-primary)] border border-[var(--danger-border)] hover:bg-[var(--danger-muted)] cursor-pointer"
           >
             Try again
           </button>

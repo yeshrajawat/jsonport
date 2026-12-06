@@ -17,7 +17,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import ContextPanel from "./ContextPanel";
 import JsonTreeView from "./JsonTreeView";
 import SaveFileDialog from "./SaveFileDialog";
-import { useTheme } from "../context/ThemeContext";
+import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
 import { analyzeJson, printJson, searchIndex, repairJson } from "../utils/jsonTools";
 import { downloadText } from "../utils/fileName";
 
@@ -26,7 +26,6 @@ import { downloadText } from "../utils/fileName";
 const SESSION_KEY = "jsonport:explore:text"; // sessionStorage: this tab only
 const PREFS_KEY = "jsonport:explore:prefs"; // localStorage: UI preferences only, never content
 const LARGE_FILE_BYTES = 5 * 1024 * 1024;
-const DARK_THEMES = new Set(["dark", "forest", "aurora"]);
 
 const SAMPLE = {
   users: [
@@ -306,9 +305,9 @@ export default function JsonViewer() {
   const iconBtn =
     "flex items-center p-1.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer";
   const flashColors = {
-    ok: "bg-green-50 text-green-700",
-    error: "bg-red-50 text-red-700",
-    warn: "bg-amber-50 text-amber-800",
+    ok: "bg-[var(--success-soft)] text-[var(--success)]",
+    error: "bg-[var(--danger-soft)] text-[var(--danger)]",
+    warn: "bg-[var(--warning-soft)] text-[var(--warning)]",
   };
   const treeReady = analysis.status === "valid" && !checking;
 
@@ -350,7 +349,7 @@ export default function JsonViewer() {
               <Download size={14} />
             </button>
             <button
-              className="flex items-center p-1.5 rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
+              className="flex items-center p-1.5 rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
               onClick={handleClear}
               title="Clear"
               aria-label="Clear"
@@ -394,9 +393,10 @@ export default function JsonViewer() {
           {/* The editor stays mounted in tree view so undo history and cursor survive */}
           <div className={`absolute inset-0 ${viewMode === "code" ? "" : "invisible"}`}>
             <Editor
+              beforeMount={defineMonacoThemes}
               height="100%"
               defaultLanguage="json"
-              theme={DARK_THEMES.has(theme) ? "vs-dark" : "vs"}
+              theme={monacoThemeFor(theme)}
               value={jsonText}
               onChange={(v) => setText(v ?? "")}
               onMount={(editor, monaco) => {

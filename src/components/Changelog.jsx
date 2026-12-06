@@ -7,9 +7,45 @@ import React from "react";
 export default function Changelog() {
   const updates = [
     {
+      version: "v2.2.0",
+      date: "December 6, 2026",
+      tag: "Latest",
+      changes: {
+        added: [
+          "Dark theme, with a Light / Dark / System switch in the header",
+          "Diff: JSON mode compares the data itself and lists changes by path, ignoring formatting and key order",
+          "Diff: match array items by a key such as id to see moved items; Copy JSON Patch (RFC 6902)",
+          "JWT Decoder: signature verification for HS, RS, PS, ES and EdDSA tokens with a secret, PEM, JWK or JWKS key",
+          "Explore: tree view, search by key, value or path, Repair JSON with highlighted changes, and statistics",
+          "Base64: encode files, preview and download decoded files, URL-safe, 76-column and data: URI output, Open in Explore",
+          "JSON to CSV: choose which array becomes the rows",
+          "Downloads ask for a file name",
+        ],
+        improved: [
+          "Explore: formatting keeps numbers and strings exactly as written; validation runs as you type, with line and column",
+          "Explore: the side panel can be collapsed, and your JSON is kept while you use other tools",
+          "JWT Decoder: two-column layout with colour-coded token parts, a live token status and a claims table",
+          "JSON to CSV: input and output stacked vertically; the input folds away after Convert",
+          "Diff: open or drop a file on each side, validate and repair each side, Format both, Swap sides",
+          "Copy and Paste say when the browser blocks the clipboard",
+          "Code editors follow the theme",
+          "Docs rewritten to cover every tool",
+        ],
+        fixed: [
+          "Diff: the change list now matches the editor, and whitespace-only changes are handled consistently",
+          "Base64: short input such as QUJD and URL-safe Base64 failed to decode",
+          "Base64: binary data was shown as garbled text, and Latin-1 silently changed characters it can't hold",
+          "JWT Decoder: tokens with object claims crashed the page; \"Bearer\" and quoted tokens are now accepted",
+          "JWT Decoder: not-before (nbf) is checked on its own, and odd timestamps get a warning",
+          "JSON to CSV: columns are no longer lost when a key like \"a.b\" clashes with nested data",
+          "JSON to CSV: cells that spreadsheet apps would run as formulas are protected",
+          "One tool failing no longer blanks the whole app",
+        ],
+      },
+    },
+    {
       version: "v2.1.0",
       date: "August 21, 2026",
-      tag: "Latest",
       changes: {
         added: [
           "JWT Decoder — inspect header, payload and signature of JSON Web Tokens with token-status, claims and permissions overview",
@@ -144,11 +180,6 @@ export default function Changelog() {
             ))}
           </div>
 
-          <div className="mt-12 text-center">
-            <button className="px-6 py-2 rounded-full border border-[var(--border-color)] text-[var(--text-main)] text-sm font-medium opacity-80 hover:opacity-100 hover:bg-[var(--bg-secondary)] transition-colors">
-              Load more history ▾
-            </button>
-          </div>
         </div>
       </main>
     </div>

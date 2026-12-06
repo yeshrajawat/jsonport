@@ -84,8 +84,14 @@ function useNow(active) {
   useEffect(() => {
     if (!active) return undefined;
     const tick = () => setNow(Math.floor(Date.now() / 1000));
+    // Catch up at once: `now` may date from when the page opened, which would
+    // make a fresh token look "not valid yet" until the first tick.
+    const first = setTimeout(tick, 0);
     const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
+    return () => {
+      clearTimeout(first);
+      clearInterval(id);
+    };
   }, [active]);
   return now;
 }
@@ -226,10 +232,10 @@ function EncodedTokenInput({ value, onChange }) {
 /* ---------- Verification banner ---------- */
 
 const VERIFY_LOOK = {
-  verified: { icon: ShieldCheck, color: "#16a34a", title: "Signature verified" },
-  invalid: { icon: ShieldAlert, color: "#dc2626", title: "Invalid signature" },
-  error: { icon: ShieldAlert, color: "#dc2626", title: "Could not verify" },
-  unsigned: { icon: ShieldAlert, color: "#d97706", title: "Unsigned token" },
+  verified: { icon: ShieldCheck, color: "var(--success)", title: "Signature verified" },
+  invalid: { icon: ShieldAlert, color: "var(--danger)", title: "Invalid signature" },
+  error: { icon: ShieldAlert, color: "var(--danger)", title: "Could not verify" },
+  unsigned: { icon: ShieldAlert, color: "var(--warning)", title: "Unsigned token" },
   "needs-key": { icon: ShieldQuestion, color: "var(--text-muted)", title: "Signature not verified" },
   checking: { icon: Loader2, color: "var(--text-muted)", title: "Checking signature…" },
 };
@@ -348,11 +354,11 @@ export default function JwtDecoder() {
   const showErrors = hasInput && decoded.errors.length > 0;
 
   const statusLook = {
-    active: { color: "#16a34a", icon: ShieldCheck, label: "Not expired" },
-    expired: { color: "#dc2626", icon: AlertTriangle, label: "Expired" },
-    "not-yet-valid": { color: "#d97706", icon: Clock, label: "Not valid yet" },
-    inactive: { color: "#6b7280", icon: AlertTriangle, label: "Inactive" },
-    unknown: { color: "#6b7280", icon: Info, label: "Unknown" },
+    active: { color: "var(--success)", icon: ShieldCheck, label: "Not expired" },
+    expired: { color: "var(--danger)", icon: AlertTriangle, label: "Expired" },
+    "not-yet-valid": { color: "var(--warning)", icon: Clock, label: "Not valid yet" },
+    inactive: { color: "var(--text-muted)", icon: AlertTriangle, label: "Inactive" },
+    unknown: { color: "var(--text-muted)", icon: Info, label: "Unknown" },
   }[status.state];
 
   const timeRow = (name, label) => {
@@ -378,7 +384,7 @@ export default function JwtDecoder() {
           <div className="flex items-center gap-3 mb-1">
             <span
               className="w-9 h-9 rounded-lg flex items-center justify-center"
-              style={{ background: soft("var(--accent)"), color: "var(--accent)" }}
+              style={{ background: soft("var(--accent)"), color: "var(--accent-icon)" }}
             >
               <ShieldCheck size={20} />
             </span>
@@ -418,7 +424,7 @@ export default function JwtDecoder() {
             <Copy size={14} /> Copy token
           </button>
           <button
-            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             onClick={handleClear}
             disabled={!hasInput}
           >
@@ -447,7 +453,7 @@ export default function JwtDecoder() {
           )}
 
           {showErrors && (
-            <ul className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2 space-y-1">
+            <ul className="text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2 space-y-1">
               {decoded.errors.map((e) => (
                 <li key={e} className="flex items-start gap-2">
                   <AlertTriangle size={13} className="mt-0.5 flex-shrink-0" /> {e}
@@ -477,7 +483,7 @@ export default function JwtDecoder() {
                   </div>
                 </div>
                 {status.warnings.length > 0 && (
-                  <ul className="mb-3 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2 py-1.5 space-y-0.5">
+                  <ul className="mb-3 text-[11px] text-[var(--warning)] bg-[var(--warning-soft)] border border-[var(--warning-border)] rounded-md px-2 py-1.5 space-y-0.5">
                     {status.warnings.map((w) => (
                       <li key={w}>⚠ {w}</li>
                     ))}

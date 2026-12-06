@@ -195,7 +195,7 @@ export default function StringJsonViewer() {
             <div className="flex items-center gap-3 mb-1">
               <span
                 className="w-9 h-9 rounded-lg flex items-center justify-center"
-                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent)" }}
+                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent-icon)" }}
               >
                 <Code2 size={20} />
               </span>
@@ -227,7 +227,7 @@ export default function StringJsonViewer() {
           {/* Toolbar */}
           <div className="flex items-center justify-end gap-2 mb-3">
             <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-red-100 text-red-600 hover:bg-red-200 transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
               onClick={handleClear}
             >
               <Trash2 size={11} /> Clear
@@ -335,12 +335,12 @@ export default function StringJsonViewer() {
               {mode === "string-to-json" && stringInput && (
                 <div className="mt-3">
                   {!stringToJsonResult.ok ? (
-                    <div className="flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                    <div className="flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
                       <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
                       <span>{stringToJsonResult.error}</span>
                     </div>
                   ) : (
-                    <div className="flex items-start gap-2 text-xs text-green-700 bg-green-50 border border-green-200 rounded-md px-3 py-2">
+                    <div className="flex items-start gap-2 text-xs text-[var(--success)] bg-[var(--success-soft)] border border-[var(--success-border)] rounded-md px-3 py-2">
                       <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0" />
                       <div>
                         <div className="font-semibold">Converted successfully</div>
@@ -352,7 +352,7 @@ export default function StringJsonViewer() {
               )}
 
               {mode === "json-to-string" && jsonInput && !jsonToStringResult.ok && (
-                <div className="mt-3 flex items-start gap-2 text-xs text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                <div className="mt-3 flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
                   <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
                   <span>{jsonToStringResult.error}</span>
                 </div>
@@ -402,7 +402,7 @@ export default function StringJsonViewer() {
               }}
             >
               <div className="flex items-start gap-2">
-                <Lightbulb size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent)" }} />
+                <Lightbulb size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
                 <div>
                   <div className="font-semibold mb-1" style={{ color: "var(--accent)" }}>
                     Tips
