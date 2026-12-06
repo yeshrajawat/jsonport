@@ -90,6 +90,10 @@ describe("diffJson", () => {
     expect(d.notes[0]).toMatch(/unique "id"/);
   });
 
+  it("doesn't warn about key matching for lists of plain values", () => {
+    expect(diffJson('{"t":["a"]}', '{"t":["b","a"]}', { arrays: "key" }).notes).toEqual([]);
+  });
+
   it("is not ok when a side is invalid", () => {
     const d = diffJson("{", "{}");
     expect(d.ok).toBe(false);

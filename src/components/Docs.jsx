@@ -85,9 +85,10 @@ const TOOLS = [
     name: "URL",
     summary: "Encode and decode URLs, and inspect their parts.",
     steps: [
-      "Encode with Full URL to keep the URL's structure (: / ? & =), or Component to encode everything, for example a single query value.",
-      "Decode turns %20 and other escapes back into readable text.",
-      "Inspect splits a URL into its parts (protocol, host, port, path and more) and lists its query parameters.",
+      "Encode with Full URL to keep the URL's structure (: / ? # & =) and any %-escapes already in it; international domains are converted to their ASCII (punycode) form. Use Component for a single value, such as a search term going into ?q=.",
+      "Component options: Strict RFC 3986 also encodes ! ' ( ) * (needed for OAuth and AWS signing), and spaces can be written as +.",
+      "Decode turns %-escapes back into text. \"+\" is read as a space in query strings, and errors say which escape is wrong and where. If the result still contains %-escapes, decode again or turn on Decode fully.",
+      "Inspect shows every part of a URL (protocol, host, port, origin, path, hash, username and password). Edit, add or remove query parameters to rebuild the URL, or copy them as JSON.",
     ],
   },
   {

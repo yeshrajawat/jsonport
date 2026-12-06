@@ -1,488 +1,493 @@
 import React, { useMemo, useState } from "react";
+import { Link2, Trash2, Settings2, RefreshCcw, Info, Plus, X, ListTree, Braces, Copy } from "lucide-react";
+import { Card, Tabs, CopyButton, PasteButton, Note, smallButtonClass } from "./ui";
 import {
-  Link2,
-  Copy,
-  Trash2,
-  ClipboardPaste,
-  AlertTriangle,
-  Info,
-  Settings2,
-  RefreshCcw,
-  ListTree,
-  Search,
-} from "lucide-react";
+  encodeFullUrl,
+  encodeComponent,
+  decodeUrl,
+  inspectUrl,
+  paramsToJson,
+  rebuildUrl,
+  utf8Length,
+} from "../utils/url";
 
-/* ---------- Helpers ---------- */
+/* ---------- Constants ---------- */
 
-const SAMPLE_URL = "https://example.com/search?q=hello world&sort=asc";
-const SAMPLE_ENCODED =
-  "https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Dhello%20world%26sort%3Dasc";
+const SAMPLES = {
+  encode: "https://münchen.example/search?q=hello world&city=São Paulo&note=100% sure",
+  decode: "https://example.com/search?q=hello+world&city=S%C3%A3o%20Paulo&next=%2Fhome%3Ftab%3D1",
+  inspect: "https://jane:secret@example.com:8080/docs/getting%20started?q=a%26b%3Dc&tag=json&tag=csv&name=Jane+Doe#section-2",
+};
 
-function encodeFullUrl(input) {
-  // encodeURI keeps URL structure characters while encoding the rest
-  return encodeURI(input);
-}
+const DESCRIPTIONS = {
+  encode: "Make text safe to put in a URL.",
+  decode: "Turn %-escapes back into readable text.",
+  inspect: "See every part of a URL, and edit its query parameters.",
+};
 
-function encodeComponent(input) {
-  return encodeURIComponent(input);
-}
+const fieldClass =
+  "px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]";
+const textareaClass =
+  "w-full px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y";
 
-function decodeFullUrl(input) {
-  try {
-    return decodeURIComponent(input);
-  } catch {
-    return { ok: false, error: "Input is not a valid URL-encoded string." };
-  }
-}
-
-function parseUrl(input) {
-  try {
-    const u = new URL(input);
-    const params = [];
-    u.searchParams.forEach((v, k) => params.push({ key: k, value: v }));
-    return {
-      ok: true,
-      protocol: u.protocol,
-      host: u.host,
-      hostname: u.hostname,
-      port: u.port,
-      pathname: u.pathname,
-      params,
-    };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-}
-
-/* ---------- Small UI primitives ---------- */
-
-function Card({ children, className = "" }) {
+function Counter({ text }) {
+  if (!text) return <span />;
   return (
-    <div
-      className={`rounded-lg border border-[var(--border-color)] bg-[var(--bg-secondary)] p-4 ${className}`}
-    >
-      {children}
-    </div>
+    <span className="text-[10px] opacity-50 font-mono">
+      {text.length.toLocaleString()} chars · {utf8Length(text).toLocaleString()} bytes
+    </span>
   );
 }
 
-function Tabs({ tabs, value, onChange }) {
+function NoteList({ notes }) {
+  if (!notes?.length) return null;
   return (
-    <div className="flex gap-1 border-b border-[var(--border-color)] -mx-4 px-4 mb-4">
-      {tabs.map((t) => {
-        const active = t.id === value;
-        return (
+    <ul className="mt-1 list-disc pl-4">
+      {notes.map((n) => (
+        <li key={n}>{n}</li>
+      ))}
+    </ul>
+  );
+}
+
+/* ---------- Inspect ---------- */
+
+function PartCell({ label, value }) {
+  return (
+    <div className="group rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2 min-w-0">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-wider opacity-50">{label}</span>
+        {value && (
           <button
-            key={t.id}
-            onClick={() => onChange(t.id)}
-            className={`relative px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
-              active
-                ? "text-[var(--accent)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-            }`}
+            onClick={() => navigator.clipboard.writeText(value).catch(() => {})}
+            className="opacity-0 group-hover:opacity-60 hover:!opacity-100 cursor-pointer"
+            title={`Copy ${label.toLowerCase()}`}
+            aria-label={`Copy ${label.toLowerCase()}`}
           >
-            {t.label}
-            {active && (
-              <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-[var(--accent)]" />
-            )}
+            <Copy size={11} />
           </button>
-        );
-      })}
+        )}
+      </div>
+      <div className={`text-xs font-mono truncate ${value ? "" : "opacity-40"}`} title={value}>
+        {value || "—"}
+      </div>
     </div>
   );
 }
 
-function CharCount({ text }) {
-  return (
-    <span className="text-[10px] opacity-50 font-mono">{text.length} characters</span>
-  );
-}
-
-function CopyButton({ getValue }) {
-  const [copied, setCopied] = useState(false);
-  const handle = async () => {
-    const v = getValue();
-    if (!v) return;
+function InspectPanel({ input, setInput }) {
+  const result = useMemo(() => {
+    if (!input.trim()) return null;
     try {
-      await navigator.clipboard.writeText(v);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1200);
-    } catch {
-      /* ignore */
+      return { url: inspectUrl(input) };
+    } catch (e) {
+      return { error: e.message };
     }
-  };
-  return (
-    <button
-      onClick={handle}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-    >
-      <Copy size={11} /> {copied ? "Copied" : "Copy"}
-    </button>
-  );
-}
+  }, [input]);
+  const url = result?.url;
 
-function PasteButton({ onPaste }) {
-  const handle = async () => {
-    try {
-      const v = await navigator.clipboard.readText();
-      onPaste(v || "");
-    } catch {
-      /* ignore */
-    }
-  };
+  // Parameter edits belong to the URL they were made on; a new URL starts fresh
+  const [edits, setEdits] = useState({ href: null, rows: [] });
+  const rows = url && edits.href === url.href ? edits.rows : url?.params ?? [];
+  const edited = url && edits.href === url.href;
+  const setRows = (next) => setEdits({ href: url.href, rows: next });
+  const updateRow = (i, field, value) => setRows(rows.map((r, j) => (j === i ? { ...r, [field]: value } : r)));
+
+  const rebuilt = edited ? rebuildUrl(url.href, rows) : "";
+
   return (
-    <button
-      onClick={handle}
-      className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-    >
-      <ClipboardPaste size={11} /> Paste
-    </button>
+    <div className="flex flex-col gap-4">
+      <div>
+        <div className="flex items-center justify-between mb-1">
+          <span className="text-[11px] font-semibold opacity-70">URL</span>
+          <PasteButton onPaste={setInput} />
+        </div>
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          spellCheck={false}
+          placeholder="Paste a URL to inspect, e.g. https://example.com/path?q=1#top"
+          className={`${textareaClass} h-20 focus:ring-2 focus:ring-[var(--accent)]`}
+        />
+        <Counter text={input} />
+      </div>
+
+      {result?.error && <Note kind="error" title="Can't read this URL">{result.error}</Note>}
+      {url?.notes.length > 0 && <Note kind="info"><NoteList notes={url.notes} /></Note>}
+
+      {url && (
+        <>
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
+              <ListTree size={12} /> Parts
+            </h3>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <PartCell label="Protocol" value={url.protocol} />
+              <PartCell label="Host" value={url.hostname} />
+              <PartCell label="Port" value={url.port} />
+              <PartCell label="Origin" value={url.origin} />
+              <PartCell label="Path" value={url.pathname} />
+              <PartCell label="Hash" value={url.hash} />
+              <PartCell label="Username" value={url.username} />
+              <PartCell label="Password" value={url.password} />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 flex items-center gap-2">
+                <Braces size={12} /> Query parameters ({rows.length})
+              </h3>
+              <div className="flex items-center gap-2">
+                <button className={smallButtonClass} onClick={() => setRows([...rows, { key: "", value: "" }])}>
+                  <Plus size={11} /> Add
+                </button>
+                {edited && (
+                  <button className={smallButtonClass} onClick={() => setEdits({ href: null, rows: [] })} title="Discard your edits">
+                    <RefreshCcw size={10} /> Reset
+                  </button>
+                )}
+                <CopyButton getValue={() => paramsToJson(rows.filter((r) => r.key || r.value))} label="Copy as JSON" />
+              </div>
+            </div>
+
+            {rows.length === 0 ? (
+              <p className="text-[11px] opacity-50 italic">This URL has no query parameters. Use Add to create one.</p>
+            ) : (
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-[10px] uppercase tracking-wider opacity-60 border-b border-[var(--border-color)]">
+                    <th className="py-1.5 pr-2 font-semibold w-1/3">Key</th>
+                    <th className="py-1.5 pr-2 font-semibold">Value (decoded)</th>
+                    <th className="w-8" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((r, i) => (
+                    <tr key={i} className="border-b border-[var(--border-color)] last:border-b-0">
+                      <td className="py-1 pr-2">
+                        <input
+                          value={r.key}
+                          onChange={(e) => updateRow(i, "key", e.target.value)}
+                          aria-label={`Parameter ${i + 1} key`}
+                          className={`${fieldClass} w-full font-mono`}
+                        />
+                      </td>
+                      <td className="py-1 pr-2">
+                        <input
+                          value={r.value}
+                          onChange={(e) => updateRow(i, "value", e.target.value)}
+                          aria-label={`Parameter ${i + 1} value`}
+                          className={`${fieldClass} w-full font-mono`}
+                        />
+                      </td>
+                      <td className="py-1 text-center">
+                        <button
+                          onClick={() => setRows(rows.filter((_, j) => j !== i))}
+                          className="opacity-50 hover:opacity-100 hover:text-[var(--danger)] cursor-pointer"
+                          title="Remove parameter"
+                          aria-label={`Remove parameter ${i + 1}`}
+                        >
+                          <X size={13} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {edited && (
+              <div className="mt-3">
+                <div className="flex items-center justify-between mb-1">
+                  <span className="text-[11px] font-semibold opacity-70">Rebuilt URL</span>
+                  <div className="flex items-center gap-2">
+                    <CopyButton getValue={() => rebuilt} />
+                    <button
+                      className={smallButtonClass}
+                      onClick={() => {
+                        setInput(rebuilt);
+                        setEdits({ href: null, rows: [] });
+                      }}
+                    >
+                      Use as input
+                    </button>
+                  </div>
+                </div>
+                <div className="px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] break-all">
+                  {rebuilt}
+                </div>
+                <p className="text-[10px] opacity-50 mt-1">Rebuilt with standard form encoding (spaces become +).</p>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
 /* ---------- Main component ---------- */
 
 export default function UrlViewer() {
-  const [mode, setMode] = useState("encode"); // "encode" | "decode"
-  const [subTab, setSubTab] = useState("decode"); // for decode screen: "decode" | "inspect"
-  const [encodeInput, setEncodeInput] = useState("");
-  const [decodeInput, setDecodeInput] = useState("");
+  const [mode, setMode] = useState("encode"); // "encode" | "decode" | "inspect"
+  const [inputs, setInputs] = useState({ encode: "", decode: "", inspect: "" });
+  const setInput = (m, v) => setInputs((s) => ({ ...s, [m]: v }));
+
+  // Options
   const [encodeMode, setEncodeMode] = useState("full"); // "full" | "component"
+  const [strict, setStrict] = useState(false);
+  const [plusForSpace, setPlusForSpace] = useState(false);
+  const [plus, setPlus] = useState("auto"); // "auto" | "always" | "never"
+  const [full, setFull] = useState(false);
 
-  const encodedOutput = useMemo(() => {
-    if (!encodeInput) return { value: "", ok: true };
+  const encoded = useMemo(() => {
+    if (!inputs.encode) return null;
     try {
-      const v =
-        encodeMode === "full" ? encodeFullUrl(encodeInput) : encodeComponent(encodeInput);
-      return { value: v, ok: true };
+      return encodeMode === "full" ? encodeFullUrl(inputs.encode) : encodeComponent(inputs.encode, { strict, plusForSpace });
     } catch (e) {
-      return { value: "", ok: false, error: e.message };
+      return { error: e.message };
     }
-  }, [encodeInput, encodeMode]);
+  }, [inputs.encode, encodeMode, strict, plusForSpace]);
 
-  const decodedOutput = useMemo(() => {
-    if (!decodeInput) return { value: "", ok: true };
-    const r = decodeFullUrl(decodeInput);
-    if (typeof r === "string") return { value: r, ok: true };
-    return r;
-  }, [decodeInput]);
-
-  const parsed = useMemo(() => {
-    if (!decodedOutput.ok || !decodedOutput.value) return null;
-    return parseUrl(decodedOutput.value);
-  }, [decodedOutput]);
-
-  /* ---------- Toolbar handlers ---------- */
-
-  const handleClear = () => {
-    if (mode === "encode") setEncodeInput("");
-    else setDecodeInput("");
-  };
-
-  const handleLoadSample = () => {
-    if (mode === "encode") setEncodeInput(SAMPLE_URL);
-    else setDecodeInput(SAMPLE_ENCODED);
-  };
-
-  const handleSwap = () => {
-    if (mode === "encode") {
-      setDecodeInput(encodedOutput.value || "");
-      setMode("decode");
-    } else {
-      setEncodeInput(decodedOutput.value || "");
-      setMode("encode");
+  const decoded = useMemo(() => {
+    if (!inputs.decode) return null;
+    try {
+      return decodeUrl(inputs.decode, { plus, full });
+    } catch (e) {
+      return { error: e.message };
     }
+  }, [inputs.decode, plus, full]);
+
+  const result = mode === "encode" ? encoded : mode === "decode" ? decoded : null;
+  const output = result?.text ?? "";
+
+  /* ---------- Toolbar ---------- */
+
+  const canSwap = (mode === "encode" || mode === "decode") && !!output;
+  const swap = () => {
+    if (!canSwap) return;
+    const target = mode === "encode" ? "decode" : "encode";
+    setInput(target, output);
+    setMode(target);
   };
+
+  const inspectThis = () => {
+    setInput("inspect", mode === "decode" ? inputs.decode : output);
+    setMode("inspect");
+  };
+  const looksLikeUrl = (s) => /^\s*([a-z][a-z0-9+.-]*:\/\/|\/\/)/i.test(s);
+  const canInspect =
+    (mode === "decode" && decoded?.text !== undefined && looksLikeUrl(inputs.decode)) ||
+    (mode === "encode" && encodeMode === "full" && looksLikeUrl(output));
 
   return (
-    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)]">
+    <div className="flex flex-col h-full w-full overflow-y-auto bg-[var(--bg-primary)] text-[var(--text-main)]">
       {/* Header */}
-      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)] bg-[var(--bg-primary)]">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-3 mb-1">
-              <span
-                className="w-9 h-9 rounded-lg flex items-center justify-center"
-                style={{ background: "var(--accent-soft, rgba(194, 65, 12, 0.10))", color: "var(--accent-icon)" }}
-              >
-                <Link2 size={20} />
-              </span>
-              <h1 className="text-2xl font-bold text-[var(--text-main)]">
-                URL {mode === "encode" ? "Encoder" : "Decoder"}
-              </h1>
-            </div>
-            <p className="text-xs opacity-60">
-              {mode === "encode"
-                ? "Encode URLs and query parameters."
-                : "Decode URLs and view components."}
-            </p>
-          </div>
+      <div className="px-6 pt-5 pb-3 border-b border-[var(--border-color)]">
+        <div className="flex items-center gap-3 mb-1">
+          <span
+            className="w-9 h-9 rounded-lg flex items-center justify-center"
+            style={{ background: "color-mix(in srgb, var(--accent) 12%, transparent)", color: "var(--accent-icon)" }}
+          >
+            <Link2 size={20} />
+          </span>
+          <h1 className="text-2xl font-bold">URL</h1>
         </div>
+        <p className="text-xs opacity-60">{DESCRIPTIONS[mode]} Everything stays in your browser.</p>
       </div>
 
-      {/* Card body */}
       <div className="px-6 py-4">
         <Card>
           <Tabs
             tabs={[
               { id: "encode", label: "Encode" },
               { id: "decode", label: "Decode" },
+              { id: "inspect", label: "Inspect" },
             ]}
             value={mode}
             onChange={setMode}
           />
 
-          {/* Decode sub-tabs */}
-          {mode === "decode" && (
-            <div className="flex gap-1 border-b border-[var(--border-color)] -mx-4 px-4 mb-3 -mt-2">
-              {[
-                { id: "decode", label: "Decode" },
-                { id: "inspect", label: "Inspect" },
-              ].map((t) => {
-                const active = t.id === subTab;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setSubTab(t.id)}
-                    className={`relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      active
-                        ? "text-[var(--accent)]"
-                        : "text-[var(--text-muted)] hover:text-[var(--text-main)]"
-                    }`}
-                  >
-                    {t.label}
-                    {active && (
-                      <span className="absolute left-0 right-0 -bottom-px h-0.5 bg-[var(--accent)]" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
           {/* Toolbar */}
-          <div className="flex items-center justify-end gap-2 mb-3">
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer"
-              onClick={handleClear}
-            >
-              <Trash2 size={11} /> Clear
-            </button>
-            <button
-              className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
-              onClick={() => {
-                if (mode === "encode") navigator.clipboard.writeText(encodedOutput.value || "");
-                else navigator.clipboard.writeText(decodedOutput.value || "");
-              }}
-            >
-              <Copy size={11} /> Copy Result
-            </button>
-          </div>
-
-          {/* Input + Output grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Input */}
-            <div className="flex flex-col">
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-[11px] font-semibold opacity-70">
-                  Input{mode === "decode" ? " (Encoded URL)" : ""}
-                </label>
-                <PasteButton
-                  onPaste={(v) =>
-                    mode === "encode" ? setEncodeInput(v) : setDecodeInput(v)
-                  }
-                />
-              </div>
-              <textarea
-                value={mode === "encode" ? encodeInput : decodeInput}
-                onChange={(e) =>
-                  mode === "encode" ? setEncodeInput(e.target.value) : setDecodeInput(e.target.value)
-                }
-                spellCheck={false}
-                placeholder={
-                  mode === "encode"
-                    ? "Enter a URL or string to encode…"
-                    : "Paste an encoded URL to decode…"
-                }
-                className="w-full h-40 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none focus:ring-2 resize-y"
-                style={{ "--tw-ring-color": "var(--accent-soft, rgba(194, 65, 12, 0.45))" }}
-              />
-              <div className="flex items-center justify-between mt-1">
-                <CharCount text={mode === "encode" ? encodeInput : decodeInput} />
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleLoadSample}
-                    className="text-[10px] opacity-60 hover:opacity-100 underline cursor-pointer"
-                  >
-                    Load sample
-                  </button>
-                  <button
-                    onClick={handleSwap}
-                    className="flex items-center gap-1 text-[10px] opacity-60 hover:opacity-100 cursor-pointer"
-                  >
-                    <RefreshCcw size={10} /> Swap
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Output */}
-            <div className="flex flex-col">
-              <label className="text-[11px] font-semibold opacity-70 mb-1">
-                {mode === "encode" ? "Output (Encoded)" : "Decoded URL"}
-              </label>
-              <textarea
-                readOnly
-                value={mode === "encode" ? encodedOutput.value : decodedOutput.value || ""}
-                placeholder={
-                  mode === "encode"
-                    ? "Encoded URL appears here"
-                    : "Decoded URL appears here"
-                }
-                className="w-full h-40 px-3 py-2 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] outline-none resize-y"
-              />
-              <div className="flex items-center justify-between mt-1">
-                <CharCount
-                  text={mode === "encode" ? encodedOutput.value : decodedOutput.value || ""}
-                />
-                <CopyButton
-                  getValue={() =>
-                    mode === "encode" ? encodedOutput.value : decodedOutput.value
-                  }
-                />
-              </div>
-
-              {mode === "decode" && decodeInput && !decodedOutput.ok && (
-                <div className="mt-3 flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
-                  <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                  <span>{decodedOutput.error}</span>
-                </div>
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+              <button className={smallButtonClass} onClick={() => setInput(mode, SAMPLES[mode])}>
+                Load sample
+              </button>
+              {mode !== "inspect" && (
+                <button
+                  className={smallButtonClass}
+                  onClick={swap}
+                  disabled={!canSwap}
+                  title={canSwap ? "Use the result as input in the other direction" : "Nothing valid to swap yet"}
+                >
+                  <RefreshCcw size={10} /> Swap
+                </button>
               )}
+              {canInspect && (
+                <button className={smallButtonClass} onClick={inspectThis} title="Open this URL in the Inspect tab">
+                  <ListTree size={11} /> Inspect
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {mode !== "inspect" && <CopyButton getValue={() => output} label="Copy result" />}
+              <button
+                className="flex items-center gap-1 px-2 py-1 text-[10px] rounded-md bg-[var(--danger-muted)] text-[var(--danger)] hover:bg-[var(--danger-strong)] transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                onClick={() => setInput(mode, "")}
+                disabled={!inputs[mode]}
+              >
+                <Trash2 size={11} /> Clear
+              </button>
             </div>
           </div>
 
-          {/* Options + info row */}
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
-                <Settings2 size={12} /> Options
-              </h3>
-              {mode === "encode" ? (
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="opacity-70 w-24">Encode mode:</span>
-                  <select
-                    value={encodeMode}
-                    onChange={(e) => setEncodeMode(e.target.value)}
-                    className="px-2 py-1 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
-                  >
-                    <option value="full">Full URL</option>
-                    <option value="component">Component</option>
-                  </select>
+          {mode === "inspect" ? (
+            <InspectPanel input={inputs.inspect} setInput={(v) => setInput("inspect", v)} />
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Input */}
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[11px] font-semibold opacity-70">
+                      Input{mode === "decode" ? " (encoded)" : ""}
+                    </span>
+                    <PasteButton onPaste={(v) => setInput(mode, v)} />
+                  </div>
+                  <textarea
+                    value={inputs[mode]}
+                    onChange={(e) => setInput(mode, e.target.value)}
+                    spellCheck={false}
+                    placeholder={
+                      mode === "encode"
+                        ? encodeMode === "full"
+                          ? "Enter a URL to encode…"
+                          : "Enter a value to encode, e.g. a query parameter…"
+                        : "Paste an encoded URL or value to decode…"
+                    }
+                    className={`${textareaClass} h-40 focus:ring-2 focus:ring-[var(--accent)]`}
+                  />
+                  <div className="mt-1">
+                    <Counter text={inputs[mode]} />
+                  </div>
                 </div>
-              ) : (
-                <p className="text-[11px] opacity-60">
-                  Decoding uses <code className="font-mono">decodeURIComponent</code>.
-                </p>
-              )}
-            </div>
-            <div
-              className="rounded-md p-3 text-xs leading-relaxed"
-              style={{
-                background: "var(--accent-soft, rgba(194, 65, 12, 0.08))",
-                border: "1px solid var(--accent-border, rgba(194, 65, 12, 0.30))",
-                color: "var(--text-main)",
-              }}
-            >
-              <div className="flex items-start gap-2">
-                <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
+
+                {/* Output */}
+                <div className="flex flex-col min-w-0">
+                  <span className="text-[11px] font-semibold opacity-70 mb-1">
+                    Output ({mode === "encode" ? "encoded" : "decoded"})
+                  </span>
+                  <textarea
+                    readOnly
+                    value={output}
+                    placeholder={mode === "encode" ? "Encoded result appears here" : "Decoded result appears here"}
+                    className={`${textareaClass} h-40`}
+                  />
+                  <div className="mt-1">
+                    <Counter text={output} />
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    {result?.error && (
+                      <Note kind="error" title={mode === "encode" ? "Can't encode" : "Can't decode"}>
+                        {result.error}
+                      </Note>
+                    )}
+                    {result?.notes?.length > 0 && (
+                      <Note kind="info">
+                        <NoteList notes={result.notes} />
+                      </Note>
+                    )}
+                    {mode === "decode" && decoded?.stillEncoded && (
+                      <Note kind="info" title="Still contains %-escapes">
+                        The input may have been encoded twice.{" "}
+                        {!full && (
+                          <>
+                            <button className="underline cursor-pointer" onClick={() => setInput("decode", output)}>
+                              Decode again
+                            </button>{" "}
+                            or turn on <strong>Decode fully</strong> below.
+                          </>
+                        )}
+                      </Note>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Options + info */}
+              <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
-                  <div className="font-semibold mb-0.5" style={{ color: "var(--accent)" }}>
-                    About URL encoding
-                  </div>
-                  <div className="opacity-80">
-                    URL encoding converts special characters into a format that can be
-                    safely transmitted over the internet.
-                  </div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
+                    <Settings2 size={12} /> Options
+                  </h3>
+                  {mode === "encode" ? (
+                    <div className="flex flex-col gap-2 text-xs">
+                      <label className="flex items-center gap-2">
+                        <span className="opacity-70 w-20">Encode as</span>
+                        <select value={encodeMode} onChange={(e) => setEncodeMode(e.target.value)} className={fieldClass}>
+                          <option value="full">Full URL (keeps : / ? # & =)</option>
+                          <option value="component">Component (a single value)</option>
+                        </select>
+                      </label>
+                      {encodeMode === "component" && (
+                        <>
+                          <label className="flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} className="accent-[var(--accent)]" />
+                            Strict RFC 3986: also encode ! ' ( ) * (OAuth, AWS signing)
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer select-none">
+                            <input type="checkbox" checked={plusForSpace} onChange={(e) => setPlusForSpace(e.target.checked)} className="accent-[var(--accent)]" />
+                            Write spaces as + (HTML form encoding)
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2 text-xs">
+                      <label className="flex items-center gap-2">
+                        <span className="opacity-70 w-20">Read + as</span>
+                        <select value={plus} onChange={(e) => setPlus(e.target.value)} className={fieldClass}>
+                          <option value="auto">A space in query strings (auto)</option>
+                          <option value="always">Always a space</option>
+                          <option value="never">Always a plus sign</option>
+                        </select>
+                      </label>
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" checked={full} onChange={(e) => setFull(e.target.checked)} className="accent-[var(--accent)]" />
+                        Decode fully (repeat until no %-escapes are left)
+                      </label>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      {/* URL Components panel (decode mode) */}
-      {mode === "decode" && subTab === "inspect" && (
-        <div className="px-6 pb-6">
-          <Card>
-            <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-3 flex items-center gap-2">
-              <ListTree size={12} /> URL Components
-            </h3>
-            {!parsed ? (
-              <p className="text-[11px] opacity-50 italic">
-                Decode a URL above to see its components here.
-              </p>
-            ) : !parsed.ok ? (
-              <div className="flex items-start gap-2 text-xs text-[var(--danger)] bg-[var(--danger-soft)] border border-[var(--danger-border)] rounded-md px-3 py-2">
-                <AlertTriangle size={14} className="mt-0.5 flex-shrink-0" />
-                <span>{parsed.error}</span>
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-                  {[
-                    { label: "Protocol", value: parsed.protocol || "—" },
-                    { label: "Host", value: parsed.host || "—" },
-                    { label: "Hostname", value: parsed.hostname || "—" },
-                    { label: "Port", value: parsed.port || "—" },
-                    { label: "Path", value: parsed.pathname || "—" },
-                  ].map((row) => (
-                    <div
-                      key={row.label}
-                      className="rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] px-3 py-2"
-                    >
-                      <div className="text-[10px] uppercase tracking-wider opacity-50">
-                        {row.label}
+                <div
+                  className="rounded-md p-3 text-xs leading-relaxed self-start"
+                  style={{
+                    background: "color-mix(in srgb, var(--accent) 8%, transparent)",
+                    border: "1px solid color-mix(in srgb, var(--accent) 30%, transparent)",
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <Info size={14} className="mt-0.5 flex-shrink-0" style={{ color: "var(--accent-icon)" }} />
+                    <div>
+                      <div className="font-semibold mb-0.5" style={{ color: "var(--accent)" }}>
+                        {mode === "encode" ? "Full URL or component?" : "About + and %20"}
                       </div>
-                      <div className="text-xs font-mono truncate" title={row.value}>
-                        {row.value}
+                      <div className="opacity-80">
+                        {mode === "encode"
+                          ? "Use Full URL for a whole address: its structure (: / ? # & =) is kept. Use Component for one piece, like a search term going into ?q=, so characters such as & and = inside it are encoded too."
+                          : 'Both + and %20 can mean a space. In query strings (after "?") + is a space; in the path it is a literal plus. Auto handles both.'}
                       </div>
                     </div>
-                  ))}
-                </div>
-
-                <h4 className="text-[11px] font-bold uppercase tracking-wider opacity-60 mb-2 flex items-center gap-2">
-                  <Search size={11} /> Query Parameters
-                </h4>
-                {parsed.params.length === 0 ? (
-                  <p className="text-[11px] opacity-50 italic">No query parameters found.</p>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="text-left text-[10px] uppercase tracking-wider opacity-60 border-b border-[var(--border-color)]">
-                          <th className="py-1.5 pr-3 font-semibold">Key</th>
-                          <th className="py-1.5 font-semibold">Value</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {parsed.params.map((p, i) => (
-                          <tr
-                            key={`${p.key}-${i}`}
-                            className="border-b border-[var(--border-color)] last:border-b-0"
-                          >
-                            <td className="py-1.5 pr-3 font-mono">{p.key}</td>
-                            <td className="py-1.5 font-mono break-all">{p.value}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
                   </div>
-                )}
-              </>
-            )}
-          </Card>
-        </div>
-      )}
+                </div>
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

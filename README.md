@@ -1,166 +1,163 @@
 # ⚓ JSONPort
 
-**Explore • Validate • Transform JSON**
+**Explore • Compare • Convert • Decode JSON**
 
-JSONPort is a lightweight web tool for exploring, validating, formatting, and searching JSON data.
-It runs entirely in the browser and is designed to help developers inspect and work with JSON quickly and efficiently.
+JSONPort is a set of browser-based tools for working with JSON: explore and fix it, compare two documents,
+convert it to CSV, and decode the formats it often travels in (Base64, URLs, escaped strings and JWTs).
+Everything runs in your browser; nothing you paste is uploaded.
 
----
+**Live demo:** https://jsonport.in
 
-## 🚀 Live Demo
-
-Try it here:
-
-https://jsonport.in
+![Explore: search by key, value or path, with live validation and statistics](docs/screenshots/explore.png)
 
 ---
 
-## ✨ Features
+## ✨ Tools
 
-* **Monaco JSON Editor**
+### Explore
 
-  * Powerful code editor used in VS Code
-  * Syntax highlighting
-  * Line numbers and formatting support
+View, validate, format, search and repair JSON in a Monaco (VS Code) editor.
 
-* **JSON Validation**
+- **Live validation** with line and column for every problem; click a problem to jump to it. Duplicate keys get a warning.
+- **Repair JSON** fixes trailing commas, single quotes, unquoted keys, comments and missing brackets, and highlights every change.
+- **Lossless formatting:** Format and Minify keep numbers and strings exactly as written (`12345678901234567890` and `1.10` stay as they are). Choose 2 or 4 spaces or tabs, and optionally sort keys.
+- **Search** keys, values or paths such as `users[0].email`, and copy the path of any match.
+- **Tree view** with expand/collapse, level shortcuts, Copy path and Show in code.
+- **Statistics:** size, lines, objects, arrays, keys and depth.
+- Upload or drag and drop files; download with a file name of your choice.
 
-  * Detects invalid JSON
-  * Highlights the exact error location in the editor
-  * Displays validation messages clearly
+![Explore tree view in dark mode](docs/screenshots/explore-dark.png)
 
-* **JSON Search with Path Detection**
+### Diff
 
-  * Search keys or values
-  * Shows the full JSON path
-    Example:
+Compare two JSON documents.
 
-    ```
-    users[0].email
-    users[1].id
-    ```
+- **JSON mode** (default) compares the data, not the text: formatting and key order are ignored, and changes are listed by path (`owner.email: "a@x" → "b@x"`). Type changes such as `"1"` → `1` are flagged.
+- **Arrays:** items are aligned so one insertion doesn't make every later item look changed, or **matched by a key** such as `id` to show moved items.
+- **Text mode** compares line by line, with an ignore-whitespace option and side-by-side or inline views.
+- Jump between changes on both sides; **Copy summary** or **Copy JSON Patch** ([RFC 6902](https://datatracker.ietf.org/doc/html/rfc6902)).
+- Each side is validated as you type and can be repaired, opened from a file, swapped or formatted.
 
-* **Copy JSON Path**
+![Diff in JSON mode, matching array items by id](docs/screenshots/diff.png)
 
-  * One-click copy of any JSON path from search results
+### JSON to CSV
 
-* **JSON Statistics**
-  Displays useful metadata about the JSON structure:
+- Converts JSON arrays to CSV and shows them as a table; the input folds away after Convert.
+- Nested objects become columns like `address.city`; lists are joined or kept as JSON. Both separators are configurable.
+- Choose which array becomes the rows when there are several.
+- **Formula protection** stops spreadsheet apps from running cells that start with `=`, `+`, `-` or `@`.
+- Optional UTF-8 BOM for Excel; downloads ask for a file name.
 
-  * File size
-  * Number of lines
-  * Object count
-  * Array count
-  * Maximum nesting depth
+![JSON to CSV](docs/screenshots/json-to-csv.png)
 
-* **Format JSON**
+### JWT Decoder
 
-  * Beautifies JSON with proper indentation
+- Paste a token (`Bearer …`, `Authorization:` headers and quotes are cleaned up); header, payload and signature are colour-coded.
+- **Token status:** expiry, not-before and issued-at, with live countdowns and warnings for odd timestamps.
+- Summary of algorithm, issuer, subject, audience, roles and scopes, plus a Claims table that explains each claim.
+- **Signature verification** in the browser (WebCrypto): HS256/384/512 with a secret, and RS, PS, ES and EdDSA with a PEM, JWK or JWKS public key.
 
-* **Minify JSON**
+![JWT Decoder with a verified signature](docs/screenshots/jwt-decoder.png)
 
-  * Compress JSON into a single line
+### Base64
 
-* **Upload JSON Files**
+- Encode text or any file (choose or drag and drop); standard or URL-safe alphabet, 76-column wrapping, or a `data:` URI.
+- Decode standard Base64, Base64URL, missing padding, line breaks and `data:` URIs, with exact error positions.
+- Decoded files are recognised (PNG, JPEG, PDF, ZIP and more) with an image preview, hex view and download.
+- Decoded JSON is pretty-printed and can be opened in Explore.
 
-  * Load JSON files directly from your system
+![Base64 decoding a PNG image](docs/screenshots/base64.png)
 
-* **Download JSON**
+### URL
 
-  * Export edited JSON easily
+- **Encode** a full URL (keeps its structure and existing `%`-escapes, converts international domains to punycode) or a single component (optional strict RFC 3986 and `+` for spaces).
+- **Decode** with `+` handled as a space in query strings, exact error positions, and detection of double-encoded input.
+- **Inspect** every part of a URL; edit its query parameters and rebuild the URL, or copy the parameters as JSON.
 
-* **Clipboard Support**
+![URL Inspect with editable query parameters](docs/screenshots/url.png)
 
-  * Copy JSON content instantly
+### String ⇄ JSON
+
+Convert between JSON and JSON written as an escaped string (as found in logs and API fields), in both directions.
+
+### Also
+
+- **Light, Dark and System themes**, switchable from the header.
+- In-app **Docs** and **Changelog**.
 
 ---
 
-## 🖥 Example Use Cases
+## 🔒 Privacy
 
-* Debug API responses
-* Inspect large JSON payloads
-* Find specific keys or values in nested objects
-* Extract JSON paths for development
-* Validate JSON before sending requests
+All processing happens locally in your browser.
+
+- Nothing you paste, type or open is sent to a server.
+- Explore (optional) and Diff keep your text in the current browser tab only (`sessionStorage`), cleared when the tab closes.
+- Your theme and a few tool options are saved in `localStorage`.
 
 ---
 
 ## 🛠 Tech Stack
 
-* **React**
-* **Vite**
-* **Monaco Editor**
-* **JavaScript**
-* **CSS**
+- [React 19](https://react.dev) and [Vite 7](https://vite.dev)
+- [Tailwind CSS](https://tailwindcss.com) with CSS-variable themes
+- [Monaco Editor](https://microsoft.github.io/monaco-editor/) via `@monaco-editor/react`
+- [`jsonc-parser`](https://github.com/microsoft/node-jsonc-parser) for lossless parsing, [`jsonrepair`](https://github.com/josdejong/jsonrepair), [`diff`](https://github.com/kpdecker/jsdiff)
+- [`react-window`](https://github.com/bvaughn/react-window) for the tree view, [`lucide-react`](https://lucide.dev) icons
+- [Vitest](https://vitest.dev) for tests
 
 ---
 
-## 📦 Installation
+## 📦 Getting Started
 
-Clone the repository:
-
-```
-git clone https://github.com/your-username/jsonport.git
-```
-
-Install dependencies:
-
-```
+```bash
+git clone https://github.com/yeshrajawat/jsonport.git
+cd jsonport
 npm install
-```
-
-Run the development server:
-
-```
 npm run dev
 ```
 
-Open:
+Then open http://localhost:5173.
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Start the development server |
+| `npm test` | Run the unit tests (Vitest) |
+| `npm run lint` | Lint with ESLint |
+| `npm run build` | Build for production into `dist/` |
+| `npm run preview` | Preview the production build |
+
+### Project layout
 
 ```
-http://localhost:5173
-```
-
----
-
-## 🏗 Build for Production
-
-Create a production build:
-
-```
-npm run build
-```
-
-Preview the production build:
-
-```
-npm run preview
+src/
+  components/      One component per tool, plus the app shell (header, sidebar, footer)
+  components/ui/   Shared UI pieces (cards, tabs, copy/paste buttons, notes)
+  utils/           Tool logic with tests: jsonTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url
+  context/         Theme state
+docs/screenshots/  Images used in this README
 ```
 
 ---
 
 ## 🌐 Deployment
 
-JSONPort can be deployed easily using static hosting platforms such as:
-
-* **Vercel**
-* **Netlify**
-* **GitHub Pages**
-
-Example deployment with Vercel:
-
-1. Push the project to GitHub
-2. Import the repository into Vercel
-3. Deploy instantly
+JSONPort is a static site: `npm run build` produces a `dist/` folder that can be served by any static host
+(Vercel, Netlify, GitHub Pages and so on). Because the app uses client-side routing, configure the host to serve
+`index.html` for unknown paths.
 
 ---
 
-## 🔒 Privacy
+## 💡 Ideas
 
-JSONPort processes all JSON **locally in the browser**.
+- Fetch JSON from an API URL
+- JSON Schema validation
 
-* No data is sent to any server
-* No JSON content is stored
+---
+
+## ⭐ Contributing
+
+Contributions are welcome. Feel free to open an issue or submit a pull request.
 
 ---
 
@@ -170,25 +167,6 @@ MIT License
 
 ---
 
-## 💡 Future Improvements
-
-Potential enhancements:
-
-* JSON tree viewer
-* JSON diff comparison
-* API fetch tool
-* JSON schema validation
-* Dark mode
-
----
-
-## ⭐ Contributing
-
-Contributions are welcome.
-Feel free to open issues or submit pull requests.
-
----
-
 ## 👨‍💻 Author
 
-Created to make JSON exploration faster and easier for developers.
+Made by **Yesh Rajawat** · [github.com/yeshrajawat/jsonport](https://github.com/yeshrajawat/jsonport)

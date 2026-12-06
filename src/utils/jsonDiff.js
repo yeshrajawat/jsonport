@@ -235,7 +235,8 @@ export function diffJson(leftText, rightText, { arrays = "smart", arrayKey = "id
     const lIdx = index(l.items);
     const rIdx = index(r.items);
     if (!lIdx || !rIdx) {
-      if (l.items.length || r.items.length) {
+      // Only worth saying for lists of objects; plain values are never keyed
+      if ([...l.items, ...r.items].some((item) => item.type === "object")) {
         notes.push(
           `${formatPath(segments) || "(root)"}: not every item has a unique "${arrayKey}", so items were compared by position in the list instead.`,
         );
