@@ -19,9 +19,11 @@ function columnLetter(index) {
  * CsvGrid — spreadsheet-style view of CSV data.
  *
  * Props:
- *  - headers: string[]  — column headers
- *  - rows:    string[][] — data rows (already parsed)
- *  - rowCount / columnCount: optional metadata shown in the corner
+ *  - headers: string[]   — column headers
+ *  - rows:    string[][] — data rows, one string per column
+ *  - maxRows: number     — rows rendered at most (default 1,000); the rest
+ *                          are summarised in a footer so huge files stay responsive.
+ *                          Download / Copy always contain every row.
  *
  * Visual layout:
  *   ┌────┬─────┬─────┐
@@ -34,11 +36,15 @@ function columnLetter(index) {
  * Cells are monospace, vertically centered, with subtle row striping.
  * The whole grid scrolls; both the header row and row-number column stick.
  */
-export default function CsvGrid({ headers = [], rows = [] }) {
+const DEFAULT_MAX_ROWS = 1000;
+
+export default function CsvGrid({ headers = [], rows = [], maxRows = DEFAULT_MAX_ROWS }) {
   const columnLetters = useMemo(
     () => headers.map((_, i) => columnLetter(i + 1)),
     [headers],
   );
+  const visibleRows = rows.length > maxRows ? rows.slice(0, maxRows) : rows;
+  const hiddenCount = rows.length - visibleRows.length;
 
   const isEmpty = headers.length === 0;
 
@@ -119,7 +125,7 @@ export default function CsvGrid({ headers = [], rows = [] }) {
         </thead>
 
         <tbody>
-          {rows.map((row, rIdx) => (
+          {visibleRows.map((row, rIdx) => (
             <tr
               key={`r-${rIdx}`}
               className={rIdx % 2 === 1 ? "bg-[var(--bg-secondary)]" : ""}
@@ -154,6 +160,17 @@ export default function CsvGrid({ headers = [], rows = [] }) {
               })}
             </tr>
           ))}
+          {hiddenCount > 0 && (
+            <tr>
+              <td
+                colSpan={headers.length + 1}
+                className="sticky left-0 px-3 py-3 text-[11px] font-sans text-[var(--text-muted)] border border-[var(--border-color)] bg-[var(--bg-secondary)]"
+              >
+                Showing the first {visibleRows.length.toLocaleString()} of{" "}
+                {rows.length.toLocaleString()} rows. Download or Copy includes all rows.
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

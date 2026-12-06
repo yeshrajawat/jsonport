@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import Editor from "@monaco-editor/react";
 import {
   Upload,
@@ -10,8 +10,15 @@ import {
   Table,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
-import { jsonTextToCsv, parseCsv } from "../utils/jsonToCsv";
+import {
+  jsonTextToCsv,
+  withBom,
+  DEFAULTS as CSV_DEFAULTS,
+  WHOLE_OBJECT,
+} from "../utils/jsonToCsv";
 import CsvGrid from "./CsvGrid";
 
 const SAMPLE_JSON = JSON.stringify(
@@ -52,27 +59,106 @@ const DELIMITER_OPTIONS = [
   { value: "|", label: "Pipe (|)" },
 ];
 
+const FIELD_CLASS =
+  "w-full px-2 py-1.5 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]";
+
+const EMPTY_META = {
+  rowCount: 0,
+  headers: [],
+  source: "",
+  skipped: 0,
+  arrayProperties: [],
+};
+
+/** Human-readable warnings for things the conversion changed or left out. */
+function buildWarnings(result) {
+  const out = [];
+  if (result.skipped > 0) {
+    out.push(
+      `Skipped ${result.skipped} item(s) in the row array that are not objects (numbers, strings or nested arrays).`,
+    );
+  }
+  if (result.arrayProperties.length > 1 && result.source.startsWith("property")) {
+    out.push(
+      `Found ${result.arrayProperties.length} arrays (${result.arrayProperties.join(", ")}); using ${result.source}. Choose another under Conversion Options → Rows.`,
+    );
+  }
+  for (const { from, to } of result.renamedHeaders) {
+    out.push(`Two different fields both flatten to "${from}"; the second is shown as "${to}".`);
+  }
+  return out;
+}
+
+/**
+ * Turn whatever the user typed into a safe `.csv` file name.
+ * Strips characters that are invalid in file names on common OSes and
+ * makes sure the name ends in exactly one `.csv`. Returns "" if nothing usable is left.
+ */
+function toCsvFileName(raw) {
+  const base = (raw || "")
+    .trim()
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_")
+    .replace(/\.csv$/i, "")
+    .trim();
+  return base ? `${base}.csv` : "";
+}
+
 /**
  * JsonToCsvViewer — converts a JSON document into CSV.
  *
- * Layout mirrors JsonViewer: a left input editor, a center result preview,
- * and a right context panel with conversion options and metadata.
+ * Layout: input and output are stacked vertically. Before a conversion the
+ * input editor fills the area. After a successful Convert the input collapses
+ * to a one-line bar and the CSV output takes the space; the input can be
+ * expanded again to edit (both panes are then shown, one above the other).
+ * A right context panel holds conversion options and metadata.
  */
 export default function JsonToCsvViewer() {
   const [jsonText, setJsonText] = useState("");
   const [csvText, setCsvText] = useState("");
-  const [parsedRows, setParsedRows] = useState([]);
+  const [rows, setRows] = useState([]);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [meta, setMeta] = useState({ rowCount: 0, headers: [], source: "" });
+  const [warnings, setWarnings] = useState([]);
+  const [meta, setMeta] = useState(EMPTY_META);
 
-  const [delimiter, setDelimiter] = useState(",");
+  // Conversion options (passed to jsonToCsv). Changing one re-converts.
+  const [opts, setOpts] = useState({
+    delimiter: CSV_DEFAULTS.delimiter,
+    flattenSeparator: CSV_DEFAULTS.flattenSeparator,
+    arraySeparator: CSV_DEFAULTS.arraySeparator,
+    protectFormulas: CSV_DEFAULTS.protectFormulas,
+    rowsKey: undefined,
+  });
+  // BOM only affects the downloaded file, never the preview or clipboard
   const [includeBom, setIncludeBom] = useState(false);
   const [rightCollapsed, setRightCollapsed] = useState(false);
 
-  const editorRef = useRef(null);
+  // Vertical layout: input collapses after a successful conversion
+  const [inputCollapsed, setInputCollapsed] = useState(false);
+  // True when the input was edited after the last conversion
+  const [outputStale, setOutputStale] = useState(false);
+
+  // Download "save as" dialog
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [fileName, setFileName] = useState("data");
+
+  const hasOutput = csvText.length > 0;
+  const showInputEditor = !hasOutput || !inputCollapsed;
 
   /* ---------- Toolbar Actions ---------- */
+
+  /** Drop any previous conversion result and show the input editor again. */
+  const resetOutput = () => {
+    setCsvText("");
+    setRows([]);
+    setMeta(EMPTY_META);
+    setWarnings([]);
+    setInputCollapsed(false);
+    setOutputStale(false);
+    // A new document may have different arrays; go back to "first array"
+    setOpts((o) => ({ ...o, rowsKey: undefined }));
+  };
 
   const handleUpload = (event) => {
     const file = event.target.files[0];
@@ -80,8 +166,7 @@ export default function JsonToCsvViewer() {
     const reader = new FileReader();
     reader.onload = (e) => {
       setJsonText(e.target.result);
-      setCsvText("");
-      setParsedRows([]);
+      resetOutput();
       setError("");
       setSuccess("");
     };
@@ -91,44 +176,69 @@ export default function JsonToCsvViewer() {
 
   const handleLoadSample = () => {
     setJsonText(SAMPLE_JSON);
-    setCsvText("");
-    setParsedRows([]);
+    resetOutput();
     setError("");
     setSuccess("Sample loaded — click Convert to generate CSV.");
   };
 
   const handleClear = () => {
     setJsonText("");
-    setCsvText("");
-    setParsedRows([]);
+    resetOutput();
     setError("");
     setSuccess("");
-    setMeta({ rowCount: 0, headers: [], source: "" });
   };
 
-  const handleConvert = () => {
+  /**
+   * Convert the current input with the given options and show the result.
+   * Takes the options explicitly so an option change can re-convert with the
+   * new value in the same event (state updates are not visible until re-render).
+   */
+  const runConvert = (options = opts) => {
     try {
-      const result = jsonTextToCsv(jsonText, { delimiter, includeBom });
+      const result = jsonTextToCsv(jsonText, {
+        ...options,
+        // An empty flatten separator would glue keys together; fall back to the default
+        flattenSeparator: options.flattenSeparator || CSV_DEFAULTS.flattenSeparator,
+      });
       setCsvText(result.csv);
-      const parsed = parseCsv(result.csv, { delimiter });
-      setParsedRows(parsed.rows);
+      setRows(result.rows);
       setError("");
       setSuccess(
         result.rowCount > 0
-          ? `Converted ${result.rowCount} row(s) using ${result.source}.`
+          ? `Converted ${result.rowCount} row(s) from ${result.source}.`
           : "JSON parsed but no rows were found to convert.",
       );
+      setWarnings(buildWarnings(result));
       setMeta({
         rowCount: result.rowCount,
         headers: result.headers,
         source: result.source,
+        skipped: result.skipped,
+        arrayProperties: result.arrayProperties,
       });
+      setOutputStale(false);
+      // Minimise the input only when there is a table to look at;
+      // with no rows, keep the editor open so the user can fix the input.
+      setInputCollapsed(result.rowCount > 0);
     } catch (err) {
-      setCsvText("");
-      setParsedRows([]);
+      resetOutput();
       setError(err.message);
       setSuccess("");
     }
+  };
+
+  const handleConvert = () => runConvert();
+
+  /** Change one option; re-convert right away if a result is already showing. */
+  const updateOption = (key, value) => {
+    const next = { ...opts, [key]: value };
+    setOpts(next);
+    if (hasOutput) runConvert(next);
+  };
+
+  /** Text options update on every keystroke but only re-convert on blur / Enter. */
+  const commitTextOptions = () => {
+    if (hasOutput) runConvert(opts);
   };
 
   const handleCopy = async () => {
@@ -141,20 +251,33 @@ export default function JsonToCsvViewer() {
     }
   };
 
+  /** Download button: ask for a file name first. */
   const handleDownload = () => {
     if (!csvText) {
       setError("Convert first before downloading.");
       return;
     }
-    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+    setSaveDialogOpen(true);
+  };
+
+  /** Save the CSV under the name chosen in the dialog. */
+  const confirmDownload = (event) => {
+    event.preventDefault();
+    const name = toCsvFileName(fileName);
+    if (!name) return;
+    const content = includeBom ? withBom(csvText) : csvText;
+    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "data.csv";
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+    setSaveDialogOpen(false);
+    setError("");
+    setSuccess(`Downloaded ${name}.`);
   };
 
   return (
@@ -227,14 +350,52 @@ export default function JsonToCsvViewer() {
             {error || success}
           </div>
         )}
+        {!error && warnings.length > 0 && (
+          <ul className="px-4 py-2 text-xs border-b border-[var(--border-color)] bg-amber-50 text-amber-800 space-y-0.5">
+            {warnings.map((w) => (
+              <li key={w}>⚠ {w}</li>
+            ))}
+          </ul>
+        )}
 
-        {/* Two-pane: JSON input (left) + CSV output (right) */}
-        <div className="flex-1 flex overflow-hidden">
-          <div className="flex-1 flex flex-col border-r border-[var(--border-color)]">
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider opacity-60 bg-[var(--bg-secondary)] border-b border-[var(--border-color)]">
-              Input JSON
+        {/* Vertical panes: JSON input (top) + CSV output (bottom, after Convert) */}
+        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+          {/* Input pane */}
+          <div
+            className={`flex flex-col min-h-0 ${
+              !hasOutput
+                ? "flex-1"
+                : showInputEditor
+                  ? "flex-[2] border-b border-[var(--border-color)]"
+                  : "flex-none border-b border-[var(--border-color)]"
+            }`}
+          >
+            <div className="px-3 py-1.5 bg-[var(--bg-secondary)] border-b border-[var(--border-color)] flex items-center justify-between">
+              {hasOutput ? (
+                <button
+                  onClick={() => setInputCollapsed((v) => !v)}
+                  className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
+                  title={inputCollapsed ? "Expand input" : "Minimise input"}
+                >
+                  {inputCollapsed ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+                  Input JSON
+                </button>
+              ) : (
+                <span className="text-[10px] font-bold uppercase tracking-wider opacity-60">
+                  Input JSON
+                </span>
+              )}
+              {hasOutput && inputCollapsed && (
+                <button
+                  onClick={() => setInputCollapsed(false)}
+                  className="text-[10px] opacity-50 hover:opacity-100 transition-opacity cursor-pointer"
+                >
+                  {jsonText.split("\n").length} lines · click to edit
+                </button>
+              )}
             </div>
-            <div className="flex-1">
+            {/* Kept mounted while minimised so undo history and cursor survive */}
+            <div className={`flex-1 min-h-0 ${showInputEditor ? "" : "hidden"}`}>
               <Editor
                 height="100%"
                 defaultLanguage="json"
@@ -244,9 +405,7 @@ export default function JsonToCsvViewer() {
                   setJsonText(v || "");
                   setError("");
                   setSuccess("");
-                }}
-                onMount={(editor) => {
-                  editorRef.current = editor;
+                  if (hasOutput) setOutputStale(true);
                 }}
                 options={{
                   minimap: { enabled: false },
@@ -258,19 +417,27 @@ export default function JsonToCsvViewer() {
             </div>
           </div>
 
-          <div className="flex-1 flex flex-col min-w-0">
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider opacity-60 bg-[var(--bg-secondary)] border-b border-[var(--border-color)] flex items-center justify-between">
-              <span>CSV Output</span>
-              {csvText && (
-                <span className="opacity-50 normal-case font-normal tracking-normal">
-                  {meta.rowCount} rows · {meta.headers.length} columns
+          {/* Output pane — appears once there is CSV to show */}
+          {hasOutput && (
+            <div className="flex-[3] flex flex-col min-h-0 min-w-0">
+              <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider opacity-60 bg-[var(--bg-secondary)] border-b border-[var(--border-color)] flex items-center justify-between">
+                <span>CSV Output</span>
+                <span className="flex items-center gap-3 normal-case font-normal tracking-normal">
+                  {outputStale && (
+                    <span className="text-amber-600 font-medium">
+                      Input changed — click Convert to refresh
+                    </span>
+                  )}
+                  <span className="opacity-50">
+                    {meta.rowCount} rows · {meta.headers.length} columns
+                  </span>
                 </span>
-              )}
+              </div>
+              <div className="flex-1 min-h-0 min-w-0 overflow-auto">
+                <CsvGrid headers={meta.headers} rows={rows} />
+              </div>
             </div>
-            <div className="flex-1 min-w-0 overflow-auto">
-              <CsvGrid headers={meta.headers} rows={parsedRows} />
-            </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -301,11 +468,31 @@ export default function JsonToCsvViewer() {
             <Table size={12} /> Conversion Options
           </h3>
 
-          <label className="block text-[11px] opacity-70 mb-1">Delimiter</label>
+          {meta.arrayProperties.length > 1 && (
+            <>
+              <label htmlFor="csv-rows" className="block text-[11px] opacity-70 mb-1">Rows</label>
+              <select
+                id="csv-rows"
+                value={opts.rowsKey ?? meta.arrayProperties[0]}
+                onChange={(e) => updateOption("rowsKey", e.target.value)}
+                className={`${FIELD_CLASS} mb-3`}
+              >
+                {meta.arrayProperties.map((k) => (
+                  <option key={k} value={k}>
+                    Array "{k}"
+                  </option>
+                ))}
+                <option value={WHOLE_OBJECT}>Whole object as one row</option>
+              </select>
+            </>
+          )}
+
+          <label htmlFor="csv-delimiter" className="block text-[11px] opacity-70 mb-1">Delimiter</label>
           <select
-            value={delimiter}
-            onChange={(e) => setDelimiter(e.target.value)}
-            className="w-full mb-3 px-2 py-1.5 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+            id="csv-delimiter"
+            value={opts.delimiter}
+            onChange={(e) => updateOption("delimiter", e.target.value)}
+            className={`${FIELD_CLASS} mb-3`}
           >
             {DELIMITER_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -314,14 +501,64 @@ export default function JsonToCsvViewer() {
             ))}
           </select>
 
-          <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
+          <div className="grid grid-cols-2 gap-2 mb-3">
+            <div>
+              <label htmlFor="csv-flatten-sep" className="block text-[11px] opacity-70 mb-1">
+                Nested key separator
+              </label>
+              <input
+                id="csv-flatten-sep"
+                type="text"
+                value={opts.flattenSeparator}
+                placeholder={CSV_DEFAULTS.flattenSeparator}
+                onChange={(e) => setOpts((o) => ({ ...o, flattenSeparator: e.target.value }))}
+                onBlur={commitTextOptions}
+                onKeyDown={(e) => e.key === "Enter" && commitTextOptions()}
+                className={`${FIELD_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label htmlFor="csv-array-sep" className="block text-[11px] opacity-70 mb-1">
+                List separator
+              </label>
+              <input
+                id="csv-array-sep"
+                type="text"
+                value={opts.arraySeparator}
+                onChange={(e) => setOpts((o) => ({ ...o, arraySeparator: e.target.value }))}
+                onBlur={commitTextOptions}
+                onKeyDown={(e) => e.key === "Enter" && commitTextOptions()}
+                className={`${FIELD_CLASS} font-mono`}
+              />
+            </div>
+          </div>
+
+          <label className="flex items-start gap-2 text-xs cursor-pointer select-none mb-2">
+            <input
+              type="checkbox"
+              checked={opts.protectFormulas}
+              onChange={(e) => updateOption("protectFormulas", e.target.checked)}
+              className="accent-[var(--accent)] mt-0.5"
+            />
+            <span>
+              Protect against formulas
+              <span className="block text-[10px] opacity-60">
+                Adds ' before cells starting with = + - @ so Excel or Sheets won't run them.
+              </span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2 text-xs cursor-pointer select-none">
             <input
               type="checkbox"
               checked={includeBom}
               onChange={(e) => setIncludeBom(e.target.checked)}
-              className="accent-[var(--accent)]"
+              className="accent-[var(--accent)] mt-0.5"
             />
-            <span>Include UTF-8 BOM (helps Excel)</span>
+            <span>
+              Include UTF-8 BOM (helps Excel)
+              <span className="block text-[10px] opacity-60">Applied to the downloaded file only.</span>
+            </span>
           </label>
         </div>
 
@@ -355,19 +592,88 @@ export default function JsonToCsvViewer() {
               <span className="opacity-60">Rows</span>
               <span className="font-medium">{meta.rowCount}</span>
             </div>
-            <div className="flex justify-between text-[11px]">
+            <div className="flex justify-between text-[11px] mb-1">
               <span className="opacity-60">Columns</span>
               <span className="font-medium">{meta.headers.length}</span>
             </div>
+            <div className="flex justify-between text-[11px]">
+              <span className="opacity-60">Skipped items</span>
+              <span className="font-medium">{meta.skipped}</span>
+            </div>
           </div>
           <p className="text-[10px] opacity-50 mt-3 leading-relaxed">
-            Nested objects are flattened with a dot separator. Primitive arrays are
-            joined with a semicolon; complex arrays fall back to compact JSON.
+            Nested objects are flattened using the nested key separator
+            (“{opts.flattenSeparator || CSV_DEFAULTS.flattenSeparator}”). Lists of plain
+            values are joined with the list separator (“{opts.arraySeparator}”); lists
+            that contain objects are kept as compact JSON.
           </p>
         </div>
           </div>
         )}
       </aside>
+
+      {/* Save-as dialog for Download */}
+      {saveDialogOpen && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setSaveDialogOpen(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSaveDialogOpen(false);
+          }}
+        >
+          <form
+            onSubmit={confirmDownload}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="csv-save-title"
+            className="w-96 rounded-lg border border-[var(--border-color)] bg-[var(--bg-primary)] text-[var(--text-main)] shadow-xl p-5"
+          >
+            <h2 id="csv-save-title" className="text-sm font-semibold mb-3">
+              Download CSV
+            </h2>
+            <label htmlFor="csv-file-name" className="block text-[11px] opacity-70 mb-1">
+              File name
+            </label>
+            <div className="flex items-center rounded-md border border-[var(--border-color)] bg-[var(--bg-secondary)] focus-within:ring-2 focus-within:ring-[var(--accent)]">
+              <input
+                id="csv-file-name"
+                type="text"
+                value={fileName}
+                onChange={(e) => setFileName(e.target.value)}
+                onFocus={(e) => e.target.select()}
+                autoFocus
+                spellCheck={false}
+                className="flex-1 min-w-0 px-3 py-2 text-xs bg-transparent outline-none"
+              />
+              <span className="pr-3 text-xs opacity-50">.csv</span>
+            </div>
+            <p className="text-[10px] opacity-50 mt-1 h-4">
+              {toCsvFileName(fileName)
+                ? `Saves as ${toCsvFileName(fileName)}`
+                : "Enter a file name."}
+            </p>
+            <div className="flex justify-end gap-2 mt-4">
+              <button
+                type="button"
+                onClick={() => setSaveDialogOpen(false)}
+                className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-secondary)] border border-[var(--border-color)] hover:bg-[var(--bg-tertiary)] transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!toCsvFileName(fileName)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--accent)] text-white hover:bg-opacity-90 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <Download size={14} />
+                Download
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
