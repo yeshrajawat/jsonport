@@ -12,6 +12,7 @@ import {
   Copy,
   Loader2,
   X,
+  EyeOff,
 } from "lucide-react";
 
 /** 1234 → "1.21 KB" */
@@ -56,6 +57,10 @@ export default function ContextPanel({
   repairs,
   onRepairClick,
   onDismissRepairs,
+  // masked secrets
+  masked,
+  onMaskedClick,
+  onDismissMasked,
   // options
   indent,
   onIndentChange,
@@ -63,6 +68,8 @@ export default function ContextPanel({
   onSortKeysChange,
   remember,
   onRememberChange,
+  extraSecretKeys,
+  onExtraSecretKeysChange,
 }) {
   const searchRef = useRef(null);
   const { status, errors, duplicates, stats } = analysis;
@@ -282,6 +289,37 @@ export default function ContextPanel({
           </div>
         )}
 
+        {/* Masked secrets */}
+        {masked && (
+          <div className="p-4 border-b border-[var(--border-color)]">
+            <SectionTitle
+              icon={EyeOff}
+              right={
+                <button onClick={onDismissMasked} className="opacity-50 hover:opacity-100 cursor-pointer" aria-label="Dismiss masked values">
+                  <X size={13} />
+                </button>
+              }
+            >
+              Masked ({masked.length})
+            </SectionTitle>
+            <ul className="max-h-48 overflow-y-auto rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)]">
+              {masked.map((m) => (
+                <li
+                  key={m.offset}
+                  onClick={() => onMaskedClick(m)}
+                  className="px-2 py-1.5 text-[11px] border-b border-[var(--border-color)] last:border-b-0 hover:bg-[var(--bg-tertiary)] cursor-pointer truncate"
+                  title={m.path}
+                >
+                  <span className="font-mono opacity-60 mr-1.5">
+                    {m.line}:{m.column}
+                  </span>
+                  <code className="font-mono">{m.path}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {/* Statistics */}
         <div className="p-4 border-b border-[var(--border-color)]">
           <SectionTitle icon={BarChart3}>Statistics</SectionTitle>
@@ -342,6 +380,21 @@ export default function ContextPanel({
               </span>
             </span>
           </label>
+          <label htmlFor="explore-extra-secret-keys" className="block text-[11px] opacity-70 mt-3 mb-1">
+            Extra keys to mask
+          </label>
+          <input
+            id="explore-extra-secret-keys"
+            type="text"
+            value={extraSecretKeys}
+            onChange={(e) => onExtraSecretKeysChange(e.target.value)}
+            placeholder="e.g. tenantKey, merchant_pin"
+            className="w-full px-2 py-1.5 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
+          />
+          <p className="text-[10px] opacity-60 mt-1">
+            Comma-separated. Mask secrets already covers passwords, tokens, API keys, private keys,
+            client secrets and similar names in any spelling (accessToken, access_token…).
+          </p>
         </div>
       </div>
     </aside>

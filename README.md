@@ -21,6 +21,7 @@ View, validate, format, search and repair JSON in a Monaco (VS Code) editor.
 - **Live validation** with line and column for every problem; click a problem to jump to it. Duplicate keys get a warning.
 - **Repair JSON** fixes trailing commas, single quotes, unquoted keys, comments and missing brackets, and highlights every change.
 - **Lossless formatting:** Format and Minify keep numbers and strings exactly as written (`12345678901234567890` and `1.10` stay as they are). Choose 2 or 4 spaces or tabs, and optionally sort keys.
+- **Mask secrets** replaces passwords, tokens, client secrets, API/access keys, private keys and similar fields with `"********"` (any spelling: `accessToken`, `access_token`…), so the JSON is safe to share. Add your own key names under Options.
 - **Search** keys, values or paths such as `users[0].email`, and copy the path of any match.
 - **Tree view** with expand/collapse, level shortcuts, Copy path and Show in code.
 - **Statistics:** size, lines, objects, arrays, keys and depth.

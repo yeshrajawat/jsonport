@@ -28,6 +28,7 @@ const TOOLS = [
       "Validation runs as you type. Problems are listed with line and column in the Validation panel; click one to jump to it. Duplicate keys get a warning, because only the last one counts.",
       "Repair JSON fixes common mistakes: trailing commas, single quotes, missing quotes around keys, comments and missing brackets. Every change is highlighted in the editor and listed under Repairs, so you can check it.",
       "Format and Minify keep numbers and strings exactly as written: 12345678901234567890 and 1.10 stay as they are. Choose the indent and whether to sort keys under Options.",
+      "Mask replaces secret values with \"********\" so the JSON is safe to share: passwords, access and refresh tokens, client secrets and assertions, API and access keys, private and RSA keys, cookies and similar names, in any spelling (accessToken, access_token, ACCESS-TOKEN). Fields such as token_type and expires_in are left alone. Add your own key names under Options → Extra keys to mask. Masked values are listed in the panel; Ctrl+Z (⌘Z) undoes it.",
       "Search finds keys, values or paths such as users[0].email. Click a result to select it in the editor.",
       "Tree switches to a collapsible tree. Expand all, collapse all, or open a few levels, then Copy path or Show in code for the selected node.",
     ],

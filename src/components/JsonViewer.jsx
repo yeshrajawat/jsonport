@@ -11,6 +11,7 @@ import {
   Wrench,
   Code2,
   ListTree,
+  EyeOff,
 } from "lucide-react";
 import Editor from "@monaco-editor/react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -20,6 +21,7 @@ import SaveFileDialog from "./SaveFileDialog";
 import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
 import { analyzeJson, printJson, searchIndex, repairJson } from "../utils/jsonTools";
 import { downloadText } from "../utils/fileName";
+import { maskSecrets, parseExtraKeys } from "../utils/secrets";
 
 /* ---------- Settings ---------- */
 
@@ -67,6 +69,7 @@ export default function JsonViewer() {
     sortKeys: false,
     remember: true,
     panelCollapsed: false,
+    extraSecretKeys: "",
     ...loadPrefs(),
   }));
 
@@ -87,6 +90,7 @@ export default function JsonViewer() {
   const [searchTerm, setSearchTerm] = useState("");
   const [viewMode, setViewMode] = useState("code"); // "code" | "tree"
   const [repairs, setRepairs] = useState(null); // changes from the last repair, or null
+  const [masked, setMasked] = useState(null); // values hidden by the last Mask secrets, or null
   const [flash, setFlash] = useState(null); // { kind: "ok" | "error" | "warn", text }
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
   const [fileName, setFileName] = useState("data");
@@ -151,6 +155,28 @@ export default function JsonViewer() {
     };
   }, [repairs]);
 
+  useEffect(() => {
+    const editor = editorRef.current;
+    const monaco = monacoRef.current;
+    const model = editor?.getModel();
+    if (!masked?.length || !model || !monaco) return undefined;
+    const collection = editor.createDecorationsCollection(
+      masked.map((m) => {
+        const start = model.getPositionAt(m.offset);
+        const end = model.getPositionAt(m.offset + m.length);
+        return {
+          range: new monaco.Range(start.lineNumber, start.column, end.lineNumber, end.column),
+          options: { inlineClassName: "json-repair-highlight" },
+        };
+      }),
+    );
+    const id = setTimeout(() => collection.clear(), 6000);
+    return () => {
+      clearTimeout(id);
+      collection.clear();
+    };
+  }, [masked]);
+
   /* ---------- Helpers ---------- */
 
   const showFlash = (kind, text) => {
@@ -193,6 +219,7 @@ export default function JsonViewer() {
   const setText = (text) => {
     setJsonText(text);
     setRepairs(null);
+    setMasked(null);
   };
 
   const loadFile = (file) => {
@@ -251,6 +278,35 @@ export default function JsonViewer() {
       showFlash("ok", `Repaired ${changes.length} issue${changes.length === 1 ? "" : "s"}. Changes are highlighted.`);
     } catch (e) {
       showFlash("error", `Couldn't repair this JSON: ${e.message}`);
+    }
+  };
+
+  /** Replace the values of password / token / key fields with "********". */
+  const handleMask = () => {
+    if (!jsonText.trim()) {
+      showFlash("warn", "Nothing to mask yet.");
+      return;
+    }
+    try {
+      const result = maskSecrets(jsonText, { extraKeys: parseExtraKeys(prefs.extraSecretKeys) });
+      if (result.masked.length === 0) {
+        setMasked(null);
+        showFlash("ok", "No secret values found. Add your own key names under Options → Extra keys to mask.");
+        return;
+      }
+      setJsonText(result.text);
+      setRepairs(null);
+      setMasked(result.masked);
+      updatePref("panelCollapsed", false);
+      const names = [...new Set(result.masked.map((m) => m.key))];
+      const shown = names.slice(0, 4).join(", ") + (names.length > 4 ? "…" : "");
+      showFlash(
+        "ok",
+        `Masked ${result.masked.length} value${result.masked.length === 1 ? "" : "s"} (${shown}). Press Ctrl+Z (⌘Z) in the editor to undo.`,
+      );
+    } catch (e) {
+      updatePref("panelCollapsed", false);
+      showFlash("error", `Can't mask secrets: ${e.message}`);
     }
   };
 
@@ -340,6 +396,14 @@ export default function JsonViewer() {
             </button>
             <button className={btn} onClick={() => reprint("", "minify")}>
               <Minimize size={14} /> <span>Minify</span>
+            </button>
+            <button
+              className={btn}
+              onClick={handleMask}
+              title="Mask secrets: replace passwords, tokens, API keys and other secrets with ******** so the JSON is safe to share"
+              aria-label="Mask secrets"
+            >
+              <EyeOff size={14} /> <span>Mask</span>
             </button>
             <span className="w-px h-5 bg-[var(--border-color)] mx-0.5" aria-hidden="true" />
             <button className={iconBtn} onClick={() => jsonText && copyText(jsonText, "JSON")} title="Copy JSON" aria-label="Copy JSON">
@@ -467,6 +531,11 @@ export default function JsonViewer() {
         repairs={repairs}
         onRepairClick={(c) => selectInEditor(c.offset, c.length)}
         onDismissRepairs={() => setRepairs(null)}
+        masked={masked}
+        onMaskedClick={(m) => selectInEditor(m.offset, m.length)}
+        onDismissMasked={() => setMasked(null)}
+        extraSecretKeys={prefs.extraSecretKeys}
+        onExtraSecretKeysChange={(v) => updatePref("extraSecretKeys", v)}
         indent={prefs.indent}
         onIndentChange={(v) => updatePref("indent", v)}
         sortKeys={prefs.sortKeys}

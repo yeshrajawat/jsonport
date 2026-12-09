@@ -12,6 +12,7 @@ export default function Changelog() {
       tag: "Latest",
       changes: {
         added: [
+          "Explore: Mask secrets replaces passwords, tokens, API keys and other secret values with ********; extra key names can be added under Options",
           "JSON to CSV: pick which columns to keep; unticked columns are left out of the preview, Copy and Download",
           "Dark theme, with a Light / Dark / System switch in the header",
           "Diff: JSON mode compares the data itself and lists changes by path, ignoring formatting and key order",
