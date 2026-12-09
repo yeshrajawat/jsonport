@@ -4,6 +4,7 @@ import {
   jsonTextToCsv,
   parseCsv,
   withBom,
+  selectColumns,
   WHOLE_OBJECT,
   __testing,
 } from "./jsonToCsv";
@@ -161,5 +162,27 @@ describe("round trip", () => {
 
   it("jsonTextToCsv throws on invalid JSON", () => {
     expect(() => jsonTextToCsv("{nope")).toThrow();
+  });
+});
+
+describe("selectColumns", () => {
+  const result = jsonToCsv([
+    { id: 1, name: "A", city: "X" },
+    { id: 2, name: "B", city: "Y" },
+  ]);
+
+  it("keeps only the chosen columns, in their original order", () => {
+    const out = selectColumns(result.headers, result.rows, new Set(["city", "id"]));
+    expect(out.headers).toEqual(["id", "city"]);
+    expect(out.csv).toBe('"id","city"\n"1","X"\n"2","Y"');
+  });
+
+  it("accepts a predicate and the delimiter option", () => {
+    const out = selectColumns(result.headers, result.rows, (h) => h !== "name", { delimiter: ";" });
+    expect(out.csv.split("\n")[0]).toBe('"id";"city"');
+  });
+
+  it("returns empty CSV when no column is kept", () => {
+    expect(selectColumns(result.headers, result.rows, new Set()).csv).toBe("");
   });
 });

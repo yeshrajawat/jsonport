@@ -12,6 +12,7 @@ export default function Changelog() {
       tag: "Latest",
       changes: {
         added: [
+          "JSON to CSV: pick which columns to keep; unticked columns are left out of the preview, Copy and Download",
           "Dark theme, with a Light / Dark / System switch in the header",
           "Diff: JSON mode compares the data itself and lists changes by path, ignoring formatting and key order",
           "Diff: match array items by a key such as id to see moved items; Copy JSON Patch (RFC 6902)",

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import Editor from "@monaco-editor/react";
 import {
   Upload,
@@ -16,6 +16,7 @@ import {
 import {
   jsonTextToCsv,
   withBom,
+  selectColumns,
   DEFAULTS as CSV_DEFAULTS,
   WHOLE_OBJECT,
 } from "../utils/jsonToCsv";
@@ -110,6 +111,9 @@ export default function JsonToCsvViewer() {
   const [success, setSuccess] = useState("");
   const [warnings, setWarnings] = useState([]);
   const [meta, setMeta] = useState(EMPTY_META);
+  // Header names the user unchecked; left out of the preview, Copy and Download.
+  // Kept by name so they survive a re-convert after an option change.
+  const [excluded, setExcluded] = useState(() => new Set());
 
   // Conversion options (passed to jsonToCsv). Changing one re-converts.
   const [opts, setOpts] = useState({
@@ -134,6 +138,28 @@ export default function JsonToCsvViewer() {
   const [fileName, setFileName] = useState("data");
 
   const hasOutput = csvText.length > 0;
+
+  // The conversion result with unchecked columns removed
+  const view = useMemo(
+    () =>
+      excluded.size === 0
+        ? { csv: csvText, headers: meta.headers, rows }
+        : selectColumns(meta.headers, rows, (h) => !excluded.has(h), {
+            delimiter: opts.delimiter,
+          }),
+    [csvText, meta.headers, rows, excluded, opts.delimiter],
+  );
+  const selectedCount = view.headers.length;
+
+  const toggleColumn = (header) =>
+    setExcluded((prev) => {
+      const next = new Set(prev);
+      if (next.has(header)) next.delete(header);
+      else next.add(header);
+      return next;
+    });
+  const selectAllColumns = () => setExcluded(new Set());
+  const selectNoColumns = () => setExcluded(new Set(meta.headers));
   const showInputEditor = !hasOutput || !inputCollapsed;
 
   /* ---------- Toolbar Actions ---------- */
@@ -144,6 +170,7 @@ export default function JsonToCsvViewer() {
     setRows([]);
     setMeta(EMPTY_META);
     setWarnings([]);
+    setExcluded(new Set());
     setInputCollapsed(false);
     setOutputStale(false);
     // A new document may have different arrays; go back to "first array"
@@ -233,9 +260,18 @@ export default function JsonToCsvViewer() {
 
   const handleCopy = async () => {
     if (!csvText) return;
+    if (selectedCount === 0) {
+      setError("Select at least one column to copy.");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(csvText);
-      setSuccess("CSV copied to clipboard.");
+      await navigator.clipboard.writeText(view.csv);
+      setError("");
+      setSuccess(
+        excluded.size > 0
+          ? `CSV copied to clipboard (${selectedCount} of ${meta.headers.length} columns).`
+          : "CSV copied to clipboard.",
+      );
     } catch {
       setError("Clipboard access denied.");
     }
@@ -247,16 +283,24 @@ export default function JsonToCsvViewer() {
       setError("Convert first before downloading.");
       return;
     }
+    if (selectedCount === 0) {
+      setError("Select at least one column to download.");
+      return;
+    }
     setSaveDialogOpen(true);
   };
 
   /** Save the CSV under the name chosen in the dialog. */
   const confirmDownload = (name) => {
-    downloadText(includeBom ? withBom(csvText) : csvText, name, "text/csv;charset=utf-8");
+    downloadText(includeBom ? withBom(view.csv) : view.csv, name, "text/csv;charset=utf-8");
     setFileName(name.replace(/\.csv$/i, ""));
     setSaveDialogOpen(false);
     setError("");
-    setSuccess(`Downloaded ${name}.`);
+    setSuccess(
+      excluded.size > 0
+        ? `Downloaded ${name} (${selectedCount} of ${meta.headers.length} columns).`
+        : `Downloaded ${name}.`,
+    );
   };
 
   return (
@@ -409,12 +453,21 @@ export default function JsonToCsvViewer() {
                     </span>
                   )}
                   <span className="opacity-50">
-                    {meta.rowCount} rows · {meta.headers.length} columns
+                    {meta.rowCount} rows ·{" "}
+                    {excluded.size > 0
+                      ? `${selectedCount} of ${meta.headers.length} columns`
+                      : `${meta.headers.length} columns`}
                   </span>
                 </span>
               </div>
               <div className="flex-1 min-h-0 min-w-0 overflow-auto">
-                <CsvGrid headers={meta.headers} rows={rows} />
+                {selectedCount === 0 ? (
+                  <p className="p-4 text-xs opacity-60">
+                    No columns selected. Tick at least one under Columns in the right panel.
+                  </p>
+                ) : (
+                  <CsvGrid headers={view.headers} rows={view.rows} />
+                )}
               </div>
             </div>
           )}
@@ -543,21 +596,65 @@ export default function JsonToCsvViewer() {
         </div>
 
         <div className="p-4 border-b border-[var(--border-color)]">
-          <h3 className="text-xs font-bold uppercase tracking-wider opacity-60 mb-3">Detected Headers</h3>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider opacity-60">
+              Columns
+              {meta.headers.length > 0 && (
+                <span className="ml-1 normal-case font-normal tracking-normal">
+                  ({selectedCount}/{meta.headers.length})
+                </span>
+              )}
+            </h3>
+            {meta.headers.length > 0 && (
+              <span className="flex items-center gap-2 text-[11px]">
+                <button
+                  onClick={selectAllColumns}
+                  disabled={excluded.size === 0}
+                  className="text-[var(--accent)] hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer disabled:cursor-default"
+                >
+                  All
+                </button>
+                <button
+                  onClick={selectNoColumns}
+                  disabled={selectedCount === 0}
+                  className="text-[var(--accent)] hover:underline disabled:opacity-40 disabled:no-underline cursor-pointer disabled:cursor-default"
+                >
+                  None
+                </button>
+              </span>
+            )}
+          </div>
           {meta.headers.length === 0 ? (
             <p className="text-[11px] opacity-50 italic">No conversion yet.</p>
           ) : (
-            <ul className="text-[11px] font-mono space-y-1 max-h-48 overflow-y-auto pr-1">
-              {meta.headers.map((h) => (
-                <li
-                  key={h}
-                  className="px-2 py-1 rounded bg-[var(--bg-primary)] border border-[var(--border-color)] truncate"
-                  title={h}
-                >
-                  {h}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="text-[11px] font-mono space-y-1 max-h-48 overflow-y-auto pr-1">
+                {meta.headers.map((h) => {
+                  const checked = !excluded.has(h);
+                  return (
+                    <li key={h}>
+                      <label
+                        className={`flex items-center gap-2 px-2 py-1 rounded bg-[var(--bg-primary)] border border-[var(--border-color)] cursor-pointer select-none ${
+                          checked ? "" : "opacity-50"
+                        }`}
+                        title={h}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleColumn(h)}
+                          className="accent-[var(--accent)] shrink-0"
+                        />
+                        <span className="truncate">{h}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-[10px] opacity-50 mt-2">
+                Unchecked columns are left out of the preview, Copy and Download.
+              </p>
+            </>
           )}
         </div>
 
@@ -574,7 +671,11 @@ export default function JsonToCsvViewer() {
             </div>
             <div className="flex justify-between text-[11px] mb-1">
               <span className="opacity-60">Columns</span>
-              <span className="font-medium">{meta.headers.length}</span>
+              <span className="font-medium">
+                {excluded.size > 0
+                  ? `${selectedCount} of ${meta.headers.length}`
+                  : meta.headers.length}
+              </span>
             </div>
             <div className="flex justify-between text-[11px]">
               <span className="opacity-60">Skipped items</span>

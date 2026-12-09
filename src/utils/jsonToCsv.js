@@ -252,6 +252,21 @@ export function jsonToCsv(parsed, options = {}) {
 }
 
 /**
+ * Rebuild CSV text from a conversion result keeping only some columns.
+ * `keep` is a predicate on the header name (or a Set of header names to keep).
+ * Returns `{ csv, headers, rows }` with the dropped columns removed.
+ */
+export function selectColumns(headers, rows, keep, options = {}) {
+  const opts = { ...DEFAULTS, ...options };
+  const test = typeof keep === "function" ? keep : (h) => keep.has(h);
+  const indexes = headers.map((h, i) => (test(h) ? i : -1)).filter((i) => i >= 0);
+  const outHeaders = indexes.map((i) => headers[i]);
+  const outRows = rows.map((row) => indexes.map((i) => row[i]));
+  const csv = outHeaders.length ? buildCsv(outHeaders, outRows, opts) : "";
+  return { csv, headers: outHeaders, rows: outRows };
+}
+
+/**
  * Convenience wrapper: parse JSON text and convert in one step.
  * Throws on invalid JSON so the UI can surface the message.
  */

@@ -45,6 +45,7 @@ Compare two JSON documents.
 - Converts JSON arrays to CSV and shows them as a table; the input folds away after Convert.
 - Nested objects become columns like `address.city`; lists are joined or kept as JSON. Both separators are configurable.
 - Choose which array becomes the rows when there are several.
+- Tick or untick columns; unticked ones are left out of the preview, Copy and Download.
 - **Formula protection** stops spreadsheet apps from running cells that start with `=`, `+`, `-` or `@`.
 - Optional UTF-8 BOM for Excel; downloads ask for a file name.
 

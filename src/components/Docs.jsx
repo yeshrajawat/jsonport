@@ -59,6 +59,7 @@ const TOOLS = [
       "Nested objects become columns such as address.city. Lists of plain values are joined (\"admin; beta\"); lists of objects are kept as compact JSON. Both separators can be changed under Conversion options.",
       "If the JSON has several arrays, choose which one becomes the rows.",
       "Protect against formulas (on by default) stops spreadsheet apps from running cells that start with = + - or @. Numbers like -5 are left alone.",
+      "Under Columns, untick any column you don't want; the preview, Copy and Download leave it out. All and None tick or untick every column.",
       "Download asks for a file name. Turn on Include UTF-8 BOM if Excel shows accented characters incorrectly.",
     ],
     tip: "The table previews the first 1,000 rows; Copy and Download always include every row.",
