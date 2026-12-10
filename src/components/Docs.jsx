@@ -12,6 +12,7 @@ import {
   Palette,
   ArrowRight,
   BookOpen,
+  Tag,
 } from "lucide-react";
 
 /* ---------- Content ---------- */
@@ -167,6 +168,7 @@ export default function Docs() {
     { id: "overview", label: "Overview" },
     ...TOOLS.map((t) => ({ id: t.id, label: t.name })),
     { id: "themes", label: "Themes" },
+    { id: "tab-names", label: "Tab names" },
     { id: "privacy", label: "Privacy & storage" },
   ];
 
@@ -259,6 +261,16 @@ export default function Docs() {
               </p>
             </Section>
 
+            <Section id="tab-names" title="Tab names" icon={Tag}>
+              <p className="text-sm leading-relaxed opacity-90">
+                With several JSONPort tabs open, click <strong>Name this tab</strong> in the header to tell them apart.
+                The name goes first in the browser tab title (for example "staging response — JSONPort"). Pick a colour
+                too, and the tab's icon shows the colour with the name's first letter, and a strip of that colour runs
+                along the top of the page. The name and colour belong to that tab only and are kept when you refresh;
+                Reset removes them.
+              </p>
+            </Section>
+
             <Section id="privacy" title="Privacy & storage" icon={ShieldCheck}>
               <ul className="space-y-2 text-sm leading-relaxed opacity-90 list-disc pl-5">
                 <li>Nothing you paste, type or open is sent to a server.</li>
@@ -267,6 +279,7 @@ export default function Docs() {
                   tab only. It is cleared when you close the tab.
                 </li>
                 <li>Your theme and some tool options (such as Explore's indent and Diff's compare mode) are saved in this browser.</li>
+                <li>A tab's name and colour are kept in that browser tab only.</li>
                 <li>Downloads are created on your device; no file is stored anywhere else.</li>
               </ul>
             </Section>

@@ -87,6 +87,7 @@ Compare two JSON documents.
 ### Also
 
 - **Light, Dark and System themes**, switchable from the header.
+- **Name this tab:** give a browser tab a name and colour so several JSONPort tabs are easy to tell apart. The name leads the tab title and the colour shows in the tab icon.
 - In-app **Docs** and **Changelog**.
 
 ---

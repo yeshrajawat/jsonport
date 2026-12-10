@@ -2,6 +2,7 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Sun, Moon, Monitor } from "lucide-react";
 import { useTheme } from "../context/theme";
+import TabIdentity from "./TabIdentity";
 
 const CHOICES = [
   { id: "light", label: "Light", icon: Sun },
@@ -47,9 +48,10 @@ export default function GlobalHeader() {
         <Link to="/" className="text-lg font-bold tracking-tight">
           ⚓ JSONPort
         </Link>
-        <span className="text-xs opacity-60 font-medium hidden md:block">
+        <span className="text-xs opacity-60 font-medium hidden lg:block">
           The Fastest JSON Viewer, Validator & Transformer
         </span>
+        <TabIdentity />
       </div>
 
       <nav className="flex items-center gap-6 text-sm font-medium">
