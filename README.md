@@ -36,6 +36,7 @@ View, validate, format, search and repair JSON in a Monaco (VS Code) editor.
 - **Mask secrets** in elements (`<password>`, `<wsse:Password>`), attributes (`apiKey="…"`) and key/value pairs (`<add key="ClientSecret" value="…"/>`).
 - **Search and Tree view** with XPath-style paths such as `/Envelope/Body/order/item[2]/@sku`.
 - **Statistics:** size, lines, elements, attributes, text nodes, comments, namespaces and depth.
+- **XML to JSON** with a live preview: attributes as `@id`, `_id` or `id`, repeated elements as arrays, optional number/boolean detection that keeps every digit, and an always-array mode for a stable shape. Open the result in Explore, copy it or download it.
 - Paste XML into Explore and it offers to open it here.
 
 ### Diff

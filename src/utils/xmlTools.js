@@ -681,3 +681,111 @@ export function xmlContainerPaths(text, document, maxDepth = Infinity) {
 export function looksLikeXml(text) {
   return /^\s*<(?:\?xml|!--|!DOCTYPE|[A-Za-z_])/.test(text || "");
 }
+
+/* ---------- XML to JSON ---------- */
+
+const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+
+/** A number kept as its exact digits, so "12345678901234567890" and "1.10" survive. */
+class RawNumber {
+  constructor(digits) {
+    this.digits = digits;
+  }
+}
+
+/**
+ * Convert well-formed XML to JSON text.
+ *
+ * - The result has one key, the root element's name.
+ * - An element with no attributes and no child elements becomes its text ("" if empty).
+ * - Otherwise it becomes an object: attributes as `${attributePrefix}name`, child elements
+ *   by name (repeated names become arrays, in document order), and any text under `textKey`.
+ * - CDATA counts as text; comments, processing instructions and the declaration are dropped.
+ * - Prefixes are kept as written (`soap:Body`), and xmlns attributes are kept like any other.
+ *
+ * @param {string} text
+ * @param {{
+ *   attributePrefix?: string,  // "@" (default), "_" or "": with "", an attribute that shares
+ *                              // its name with a child element keeps "@" so neither is lost
+ *   textKey?: string,          // key for text next to attributes or child elements, default "#text"
+ *   alwaysArray?: boolean,     // every child element in an array, so the shape never depends on how many there are
+ *   detectTypes?: boolean,     // "42" → 42, "true" → true (exact digits kept; "007" stays text)
+ *   trimText?: boolean,        // trim whitespace around text (default true)
+ *   indent?: number | "\t",
+ * }} [options]
+ * @returns {string} JSON text
+ * @throws {Error} if the text is not well-formed XML
+ */
+export function xmlToJson(
+  text,
+  { attributePrefix = "@", textKey = "#text", alwaysArray = false, detectTypes = false, trimText = true, indent = 2 } = {},
+) {
+  const analysis = analyzeXml(text);
+  if (analysis.status !== "valid") {
+    const first = analysis.errors[0];
+    throw new Error(first ? `${first.message} (line ${first.line}, column ${first.column})` : "Nothing to convert.");
+  }
+
+  const scalar = (s) => {
+    if (detectTypes) {
+      if (JSON_NUMBER.test(s)) return new RawNumber(s);
+      if (s === "true") return true;
+      if (s === "false") return false;
+    }
+    return s;
+  };
+
+  const textOf = (el) => {
+    const parts = el.children.filter(isTextLike).map((c) => contentOf(text, c));
+    if (!trimText) return parts.join("");
+    return parts
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .join(" ");
+  };
+
+  const convert = (el) => {
+    const kids = el.children.filter((c) => c.type === "element");
+    const own = textOf(el);
+    if (el.attributes.length === 0 && kids.length === 0) return scalar(own);
+
+    const obj = new Map(); // a Map, so names such as __proto__ are plain keys
+    const childNames = new Set(kids.map((k) => k.name));
+    for (const a of el.attributes) {
+      const prefix = attributePrefix || (childNames.has(a.name) ? "@" : "");
+      obj.set(`${prefix}${a.name}`, scalar(a.value));
+    }
+    const repeated = new Set();
+    for (const k of kids) {
+      const value = convert(k);
+      if (!obj.has(k.name)) {
+        obj.set(k.name, alwaysArray ? [value] : value);
+      } else if (alwaysArray || repeated.has(k.name)) {
+        obj.get(k.name).push(value);
+      } else {
+        obj.set(k.name, [obj.get(k.name), value]);
+        repeated.add(k.name);
+      }
+    }
+    if (/[^ \t\r\n]/.test(own)) obj.set(obj.has(textKey) ? "#text" : textKey, scalar(own));
+    return obj;
+  };
+
+  const unit = indent === "\t" ? "\t" : " ".repeat(Number(indent) || 0);
+  const nl = unit ? "\n" : "";
+  const serialize = (v, level) => {
+    if (v instanceof RawNumber) return v.digits;
+    if (typeof v === "string" || typeof v === "boolean") return JSON.stringify(v);
+    const inner = unit.repeat(level + 1);
+    const close = unit.repeat(level);
+    if (Array.isArray(v)) {
+      return `[${nl}${v.map((x) => inner + serialize(x, level + 1)).join(`,${nl}`)}${nl}${close}]`;
+    }
+    const sep = unit ? ": " : ":";
+    const entries = [...v].map(([k, x]) => `${inner}${JSON.stringify(k)}${sep}${serialize(x, level + 1)}`);
+    return `{${nl}${entries.join(`,${nl}`)}${nl}${close}}`;
+  };
+
+  const root = rootElement(analysis.tree);
+  return serialize(new Map([[root.name, convert(root)]]), 0);
+}

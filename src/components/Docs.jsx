@@ -56,7 +56,7 @@ const TOOLS = [
     path: "/xml",
     icon: CodeXml,
     name: "XML",
-    summary: "View, validate, format, search and mask XML.",
+    summary: "View, validate, format, search and mask XML, and convert it to JSON.",
     steps: [
       "Paste or type XML, use Upload, or drop a .xml file (also .svg, .xsd, .wsdl, .plist, .config…) onto the editor. Sample loads a SOAP-style example.",
       "Validation checks that the XML is well-formed as you type: unclosed or mismatched tags, duplicate attributes, unquoted attribute values, a bare & or < and unknown entities, more than one root element, and text outside the root. Each problem has a line and column; click it to jump there. Schemas (XSD, DTD) are not checked.",
@@ -65,6 +65,7 @@ const TOOLS = [
       "Mask replaces secret values with ******** so the XML is safe to share: the text of elements such as <password> or <wsse:Password>, attributes such as apiKey=\"…\", and name/value pairs such as <add key=\"ClientSecret\" value=\"…\"/> or <entry key=\"token\">…</entry>. It uses the same names as Explore, and the same Extra keys to mask. Ctrl+Z (⌘Z) undoes it.",
       "Search finds element and attribute names, values and text, or paths such as order/item[2]/@sku. Paths are XPath-style: a name that repeats among its siblings gets a [n] number, starting at 1.",
       "Tree shows elements with their @attributes, text, CDATA and comments. Expand all, collapse all, or open a few levels, then Copy path or Show in code.",
+      "To JSON converts the XML, with a live preview. Each element becomes a key; attributes become @keys (or _keys, or plain keys); an element that repeats becomes an array; text next to attributes or child elements goes under #text. You can turn \"42\" and \"true\" into a number and a boolean (every digit is kept, and values such as 007 stay text), put every element in an array so the shape never changes, and keep text untrimmed. Comments and processing instructions are left out. Then Open in Explore, Copy JSON or Download .json.",
     ],
     tip: "Pasted XML into Explore by mistake? Explore notices and offers Open in XML, which moves the text over.",
   },

@@ -11,12 +11,14 @@ import {
   Code2,
   ListTree,
   EyeOff,
+  Braces,
 } from "lucide-react";
 import Editor from "@monaco-editor/react";
 import { useLocation, useNavigate } from "react-router-dom";
 import ContextPanel from "./ContextPanel";
 import JsonTreeView from "./JsonTreeView";
 import SaveFileDialog from "./SaveFileDialog";
+import XmlToJsonDialog from "./XmlToJsonDialog";
 import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
 import { analyzeXml, printXml, searchXml } from "../utils/xmlTools";
 import { downloadText } from "../utils/fileName";
@@ -83,6 +85,7 @@ export default function XmlViewer() {
     remember: true,
     panelCollapsed: false,
     extraSecretKeys: readJson(EXPLORE_PREFS_KEY).extraSecretKeys ?? "",
+    xmlToJson: {},
     ...readJson(PREFS_KEY),
   }));
 
@@ -105,6 +108,8 @@ export default function XmlViewer() {
   const [masked, setMasked] = useState(null); // values hidden by the last Mask secrets, or null
   const [flash, setFlash] = useState(null); // { kind: "ok" | "error" | "warn", text }
   const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [toJsonOpen, setToJsonOpen] = useState(false);
+  const [jsonToSave, setJsonToSave] = useState(null); // converted JSON waiting for a file name
   const [fileName, setFileName] = useState("data");
   const [dragging, setDragging] = useState(false);
 
@@ -201,8 +206,10 @@ export default function XmlViewer() {
     try {
       await navigator.clipboard.writeText(text);
       showFlash("ok", `${what} copied to clipboard.`);
+      return true;
     } catch {
       showFlash("error", "Couldn't copy: clipboard access was blocked by the browser.");
+      return false;
     }
   };
 
@@ -300,6 +307,27 @@ export default function XmlViewer() {
     showFlash("ok", `Downloaded ${name}.`);
   };
 
+  /** Open the XML to JSON dialog, or point at the first problem. */
+  const handleToJson = () => {
+    const now = analyzeXml(xmlText);
+    if (now.status === "empty") {
+      showFlash("warn", "Nothing to convert yet.");
+    } else if (now.status === "invalid") {
+      updatePref("panelCollapsed", false);
+      const first = now.errors[0];
+      selectInEditor(first.offset, Math.max(first.length, 1));
+      showFlash("error", `Fix the XML before converting: ${first.message} (line ${first.line}, column ${first.column}).`);
+    } else {
+      setToJsonOpen(true);
+    }
+  };
+
+  const confirmJsonDownload = (name) => {
+    downloadText(jsonToSave, name, "application/json");
+    setJsonToSave(null);
+    showFlash("ok", `Downloaded ${name}.`);
+  };
+
   const handleClear = () => {
     setText("");
     setSearchTerm("");
@@ -385,6 +413,9 @@ export default function XmlViewer() {
               aria-label="Mask secrets"
             >
               <EyeOff size={14} /> <span>Mask</span>
+            </button>
+            <button className={btn} onClick={handleToJson} title="Convert this XML to JSON">
+              <Braces size={14} /> <span>To JSON</span>
             </button>
             <span className="w-px h-5 bg-[var(--border-color)] mx-0.5" aria-hidden="true" />
             <button className={iconBtn} onClick={() => xmlText && copyText(xmlText, "XML")} title="Copy XML" aria-label="Copy XML">
@@ -538,6 +569,32 @@ export default function XmlViewer() {
         remember={prefs.remember}
         onRememberChange={(v) => updatePref("remember", v)}
       />
+
+      {toJsonOpen && (
+        <XmlToJsonDialog
+          xml={xmlText}
+          indent={prefs.indent}
+          options={prefs.xmlToJson}
+          onOptionsChange={(v) => updatePref("xmlToJson", v)}
+          onOpenInExplore={(json) => navigate("/", { state: { json } })}
+          onCopy={(json) => copyText(json, "JSON")}
+          onDownload={(json) => {
+            setToJsonOpen(false);
+            setJsonToSave(json);
+          }}
+          onClose={() => setToJsonOpen(false)}
+        />
+      )}
+
+      {jsonToSave !== null && (
+        <SaveFileDialog
+          title="Download JSON"
+          extension="json"
+          defaultName={fileName}
+          onConfirm={confirmJsonDownload}
+          onCancel={() => setJsonToSave(null)}
+        />
+      )}
 
       {saveDialogOpen && (
         <SaveFileDialog

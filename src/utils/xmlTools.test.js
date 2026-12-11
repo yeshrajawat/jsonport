@@ -9,7 +9,9 @@ import {
   xmlContainerPaths,
   decodeEntities,
   looksLikeXml,
+  xmlToJson,
 } from "./xmlTools";
+import { analyzeJson } from "./jsonTools";
 import { maskXmlSecrets, MASK } from "./secrets";
 
 const SAMPLE = `<?xml version="1.0" encoding="UTF-8"?>
@@ -267,5 +269,70 @@ describe("helpers", () => {
     expect(looksLikeXml("<root/>")).toBe(true);
     expect(looksLikeXml('{"a": 1}')).toBe(false);
     expect(looksLikeXml("< 3")).toBe(false);
+  });
+});
+
+describe("xmlToJson", () => {
+  const parse = (xml, options) => JSON.parse(xmlToJson(xml, options));
+
+  it("turns elements into keys, attributes into @keys and repeats into arrays", () => {
+    expect(parse(SAMPLE)).toEqual({
+      "soap:Envelope": {
+        "@xmlns:soap": "http://schemas.xmlsoap.org/soap/envelope/",
+        "soap:Body": {
+          order: {
+            "@id": "A-1",
+            "@status": "shipped",
+            item: [
+              { "@sku": "KB-01", "@qty": "1", "#text": "Keyboard" },
+              { "@sku": "MS-02", "@qty": "2", "#text": "Mouse & pad" },
+            ],
+            note: "Leave at the door & ring",
+            empty: "",
+          },
+        },
+      },
+    });
+  });
+
+  it("pretty-prints with the chosen indent and is valid JSON", () => {
+    const out = xmlToJson("<a><b>1</b></a>", { indent: 4 });
+    expect(out).toBe('{\n    "a": {\n        "b": "1"\n    }\n}');
+    expect(analyzeJson(xmlToJson(SAMPLE)).status).toBe("valid");
+  });
+
+  it("can detect numbers and booleans, keeping every digit", () => {
+    const out = xmlToJson("<a><n>12345678901234567890</n><d>1.10</d><z>007</z><t>true</t><s>yes</s></a>", {
+      detectTypes: true,
+      indent: "",
+    });
+    expect(out).toBe('{"a":{"n":12345678901234567890,"d":1.10,"z":"007","t":true,"s":"yes"}}');
+  });
+
+  it("can always use arrays", () => {
+    expect(parse("<a><b>1</b><c><d>x</d></c></a>", { alwaysArray: true })).toEqual({
+      a: { b: ["1"], c: [{ d: ["x"] }] },
+    });
+  });
+
+  it("supports other attribute prefixes and text keys, without losing a clash", () => {
+    expect(parse('<a id="1">hi</a>', { attributePrefix: "_", textKey: "_text" })).toEqual({ a: { _id: "1", _text: "hi" } });
+    expect(parse('<a id="1"><id>2</id></a>', { attributePrefix: "" })).toEqual({ a: { "@id": "1", id: "2" } });
+  });
+
+  it("trims text unless asked not to; keeps mixed text", () => {
+    expect(parse("<a>  hi  </a>")).toEqual({ a: "hi" });
+    expect(parse("<a>  hi  </a>", { trimText: false })).toEqual({ a: "  hi  " });
+    expect(parse("<p>Hi <b>you</b> there</p>")).toEqual({ p: { b: "you", "#text": "Hi there" } });
+  });
+
+  it("drops comments and processing instructions, and handles __proto__ as a name", () => {
+    expect(parse('<?xml version="1.0"?><!--c--><a><?pi x?><__proto__>1</__proto__></a>')).toEqual(
+      JSON.parse('{"a":{"__proto__":"1"}}'),
+    );
+  });
+
+  it("throws for invalid XML", () => {
+    expect(() => xmlToJson("<a>")).toThrow("<a> is never closed");
   });
 });
