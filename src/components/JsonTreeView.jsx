@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { List } from "react-window";
 import { ChevronRight, ChevronDown, Copy, Code2 } from "lucide-react";
 import { flattenTree, containerPaths } from "../utils/jsonTools";
+import { flattenXmlTree, xmlContainerPaths } from "../utils/xmlTools";
 
 const ROW_HEIGHT = 26;
 
@@ -12,11 +13,79 @@ const VALUE_COLORS = {
   null: "var(--json-literal)",
 };
 
+/** Label and value of a JSON row. */
+function JsonRowLabel({ row }) {
+  const isContainer = row.kind === "object" || row.kind === "array";
+  return (
+    <>
+      {row.depth === 0 ? (
+        <span className="text-[var(--text-muted)]">root</span>
+      ) : row.key !== undefined ? (
+        <span style={{ color: "var(--json-key)" }}>{JSON.stringify(row.key)}</span>
+      ) : (
+        <span className="text-[var(--text-muted)]">{row.index}</span>
+      )}
+      <span className="text-[var(--text-muted)] mr-1">:</span>
+      {isContainer ? (
+        <span className="text-[var(--text-muted)]">
+          {row.kind === "object" ? `{ ${row.count} ${row.count === 1 ? "key" : "keys"} }` : `[ ${row.count} ${row.count === 1 ? "item" : "items"} ]`}
+        </span>
+      ) : (
+        <span className="truncate" style={{ color: VALUE_COLORS[row.kind] }}>
+          {row.preview}
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Label and value of an XML row: <element>, @attribute, text, CDATA, comment or PI. */
+function XmlRowLabel({ row }) {
+  const muted = "text-[var(--text-muted)]";
+  switch (row.kind) {
+    case "element":
+      return (
+        <>
+          <span style={{ color: "var(--json-key)" }}>&lt;{row.name}&gt;</span>
+          {row.summary ? (
+            <span className={`${muted} ml-1`}>{row.summary}</span>
+          ) : (
+            <span className="truncate ml-1" style={{ color: "var(--json-string)" }}>
+              {row.preview}
+            </span>
+          )}
+        </>
+      );
+    case "attribute":
+      return (
+        <>
+          <span style={{ color: "var(--json-number)" }}>@{row.name}</span>
+          <span className={`${muted} mx-1`}>=</span>
+          <span className="truncate" style={{ color: "var(--json-string)" }}>
+            &quot;{row.preview}&quot;
+          </span>
+        </>
+      );
+    case "text":
+    case "cdata":
+      return (
+        <>
+          <span className={`${muted} mr-1`}>{row.kind === "cdata" ? "CDATA" : "text"}</span>
+          <span className="truncate" style={{ color: "var(--json-string)" }}>
+            {row.preview}
+          </span>
+        </>
+      );
+    default:
+      return <span className={`truncate italic ${muted}`}>{row.preview}</span>;
+  }
+}
+
 /** One visible row of the tree. Receives react-window's `index`/`style` plus our rowProps. */
-function TreeRow({ index, style, ariaAttributes, rows, selectedPath, onToggle, onSelect }) {
+function TreeRow({ index, style, ariaAttributes, rows, selectedPath, onToggle, onSelect, rowLabel }) {
+  const RowLabel = rowLabel;
   const row = rows[index];
   const selected = row.path === selectedPath;
-  const isContainer = row.kind === "object" || row.kind === "array";
 
   return (
     <div
@@ -43,41 +112,31 @@ function TreeRow({ index, style, ariaAttributes, rows, selectedPath, onToggle, o
       ) : (
         <span className="w-4 flex-shrink-0" />
       )}
-      {row.depth === 0 ? (
-        <span className="text-[var(--text-muted)]">root</span>
-      ) : row.key !== undefined ? (
-        <span style={{ color: "var(--json-key)" }}>{JSON.stringify(row.key)}</span>
-      ) : (
-        <span className="text-[var(--text-muted)]">{row.index}</span>
-      )}
-      <span className="text-[var(--text-muted)] mr-1">:</span>
-      {isContainer ? (
-        <span className="text-[var(--text-muted)]">
-          {row.kind === "object" ? `{ ${row.count} ${row.count === 1 ? "key" : "keys"} }` : `[ ${row.count} ${row.count === 1 ? "item" : "items"} ]`}
-        </span>
-      ) : (
-        <span className="truncate" style={{ color: VALUE_COLORS[row.kind] }}>
-          {row.preview}
-        </span>
-      )}
+      <RowLabel row={row} />
     </div>
   );
 }
 
 /**
- * Collapsible, virtualised tree of a valid JSON document.
+ * Collapsible, virtualised tree of a valid JSON or XML document.
  *
  * Props:
- *  - text, tree:   source text and its jsonc-parser tree (from analyzeJson)
+ *  - text, tree:   source text and its tree (from analyzeJson, or analyzeXml with format="xml")
+ *  - format:       "json" (default) or "xml"
  *  - onShowInCode(row): switch to the code view and select this node
  *  - onCopyPath(path)
  */
-export default function JsonTreeView({ text, tree, onShowInCode, onCopyPath }) {
+export default function JsonTreeView({ text, tree, format = "json", onShowInCode, onCopyPath }) {
+  const xml = format === "xml";
+  const openTo = (level) => (xml ? xmlContainerPaths(text, tree, level) : containerPaths(tree, level));
   // Open paths; kept across edits because ids are paths, not node objects
-  const [expanded, setExpanded] = useState(() => containerPaths(tree, 1));
+  const [expanded, setExpanded] = useState(() => openTo(1));
   const [selectedPath, setSelectedPath] = useState(null);
 
-  const rows = useMemo(() => flattenTree(text, tree, expanded), [text, tree, expanded]);
+  const rows = useMemo(
+    () => (xml ? flattenXmlTree(text, tree, expanded) : flattenTree(text, tree, expanded)),
+    [xml, text, tree, expanded],
+  );
   const selectedRow = rows.find((r) => r.path === selectedPath) ?? null;
 
   const toggle = (row) => {
@@ -89,11 +148,17 @@ export default function JsonTreeView({ text, tree, onShowInCode, onCopyPath }) {
     });
   };
 
-  const expandTo = (level) => setExpanded(containerPaths(tree, level));
+  const expandTo = (level) => setExpanded(openTo(level));
 
   const rowProps = useMemo(
-    () => ({ rows, selectedPath, onToggle: toggle, onSelect: (row) => setSelectedPath(row.path) }),
-    [rows, selectedPath],
+    () => ({
+      rows,
+      selectedPath,
+      onToggle: toggle,
+      onSelect: (row) => setSelectedPath(row.path),
+      rowLabel: xml ? XmlRowLabel : JsonRowLabel,
+    }),
+    [rows, selectedPath, xml],
   );
 
   const btn =

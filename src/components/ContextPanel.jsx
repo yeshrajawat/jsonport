@@ -70,6 +70,14 @@ export default function ContextPanel({
   onRememberChange,
   extraSecretKeys,
   onExtraSecretKeysChange,
+  // wording and layout for other document types (the XML page)
+  docLabel = "JSON",
+  searchPlaceholder = "Key, value or path (users[0].email)",
+  statItems,
+  sortLabel = "Sort keys when formatting",
+  maskHelp = "Comma-separated. Mask secrets already covers passwords, tokens, API keys, private keys, client secrets and similar names in any spelling (accessToken, access_token…).",
+  idPrefix = "explore",
+  pathEndFirst = false, // long paths: cut the start, not the end (XML paths end in the useful part)
 }) {
   const searchRef = useRef(null);
   const { status, errors, duplicates, stats } = analysis;
@@ -115,7 +123,7 @@ export default function ContextPanel({
       <div className="flex-1 overflow-y-auto">
         {/* Search */}
         <div className="p-4 border-b border-[var(--border-color)]">
-          <SectionTitle icon={Search}>Search JSON</SectionTitle>
+          <SectionTitle icon={Search}>Search {docLabel}</SectionTitle>
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" size={14} />
             <input
@@ -123,12 +131,12 @@ export default function ContextPanel({
               type="text"
               value={searchTerm}
               onChange={(e) => onSearchTermChange(e.target.value)}
-              placeholder="Key, value or path (users[0].email)"
+              placeholder={searchPlaceholder}
               className="w-full pl-9 pr-3 py-2 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
             />
           </div>
           {searchTerm.trim() && !canSearch && (
-            <p className="mt-2 text-[11px] opacity-60">Search works once the JSON is valid.</p>
+            <p className="mt-2 text-[11px] opacity-60">Search works once the {docLabel} is valid.</p>
           )}
           {searchTerm.trim() && canSearch && (
             <>
@@ -148,9 +156,7 @@ export default function ContextPanel({
                       className="group p-2 text-[11px] border-b border-[var(--border-color)] last:border-b-0 hover:bg-[var(--bg-tertiary)] cursor-pointer"
                     >
                       <div className="flex items-center gap-1.5">
-                        <code className="font-mono truncate flex-1" title={m.entry.path}>
-                          {m.entry.path}
-                        </code>
+                        <PathText path={m.entry.path} endFirst={pathEndFirst} />
                         <span className="text-[9px] uppercase tracking-wider opacity-50">{MATCH_BADGE[m.on]}</span>
                         <button
                           onClick={(e) => {
@@ -182,12 +188,12 @@ export default function ContextPanel({
             Validation
           </SectionTitle>
 
-          {status === "empty" && <p className="text-[11px] opacity-60">Paste, upload or drop a JSON file.</p>}
+          {status === "empty" && <p className="text-[11px] opacity-60">Paste, upload or drop a {docLabel} file.</p>}
 
           {status === "valid" && (
             <div className="p-3 rounded-md border flex items-start gap-2 bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]">
               <CheckCircle2 size={15} className="mt-0.5 flex-shrink-0" />
-              <span className="text-xs font-semibold">Valid JSON</span>
+              <span className="text-xs font-semibold">Valid {docLabel}</span>
             </div>
           )}
 
@@ -197,12 +203,12 @@ export default function ContextPanel({
                 <span className="text-xs font-semibold text-[var(--danger)]">
                   {errors.length} problem{errors.length === 1 ? "" : "s"}
                 </span>
-                <button
+                {onRepair && <button
                   onClick={onRepair}
                   className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium bg-[var(--accent)] text-white hover:opacity-90 cursor-pointer"
                 >
                   <Wrench size={11} /> Repair JSON
-                </button>
+                </button>}
               </div>
               <ul className="max-h-48 overflow-y-auto rounded-md border border-[var(--danger-border)] bg-[var(--danger-soft)] text-[var(--danger)]">
                 {errors.map((e, i) => (
@@ -307,13 +313,12 @@ export default function ContextPanel({
                 <li
                   key={m.offset}
                   onClick={() => onMaskedClick(m)}
-                  className="px-2 py-1.5 text-[11px] border-b border-[var(--border-color)] last:border-b-0 hover:bg-[var(--bg-tertiary)] cursor-pointer truncate"
-                  title={m.path}
+                  className="flex px-2 py-1.5 text-[11px] border-b border-[var(--border-color)] last:border-b-0 hover:bg-[var(--bg-tertiary)] cursor-pointer"
                 >
-                  <span className="font-mono opacity-60 mr-1.5">
+                  <span className="font-mono opacity-60 mr-1.5 flex-shrink-0">
                     {m.line}:{m.column}
                   </span>
-                  <code className="font-mono">{m.path}</code>
+                  <PathText path={m.path} endFirst={pathEndFirst} />
                 </li>
               ))}
             </ul>
@@ -324,31 +329,31 @@ export default function ContextPanel({
         <div className="p-4 border-b border-[var(--border-color)]">
           <SectionTitle icon={BarChart3}>Statistics</SectionTitle>
           <div className="grid grid-cols-2 gap-2">
-            {[
+            {(statItems ?? [
               ["Size", stats ? formatBytes(stats.bytes) : "—"],
               ["Lines", stats ? stats.lines.toLocaleString() : "—"],
               ["Objects", stats ? stats.objects.toLocaleString() : "—"],
               ["Arrays", stats ? stats.arrays.toLocaleString() : "—"],
               ["Keys", stats ? stats.keys.toLocaleString() : "—"],
               ["Depth", stats ? stats.depth : "—"],
-            ].map(([label, value]) => (
+            ]).map(([label, value]) => (
               <div key={label} className="p-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)]">
                 <div className="text-[10px] opacity-60 mb-0.5">{label}</div>
                 <div className="text-sm font-semibold">{value}</div>
               </div>
             ))}
           </div>
-          {status === "invalid" && <p className="text-[10px] opacity-50 mt-2">Statistics appear once the JSON is valid.</p>}
+          {status === "invalid" && <p className="text-[10px] opacity-50 mt-2">Statistics appear once the {docLabel} is valid.</p>}
         </div>
 
         {/* Options */}
         <div className="p-4">
           <SectionTitle icon={Settings2}>Options</SectionTitle>
-          <label htmlFor="explore-indent" className="block text-[11px] opacity-70 mb-1">
+          <label htmlFor={`${idPrefix}-indent`} className="block text-[11px] opacity-70 mb-1">
             Format indent
           </label>
           <select
-            id="explore-indent"
+            id={`${idPrefix}-indent`}
             value={indent}
             onChange={(e) => onIndentChange(e.target.value === "\t" ? "\t" : Number(e.target.value))}
             className="w-full mb-3 px-2 py-1.5 text-xs rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
@@ -364,7 +369,7 @@ export default function ContextPanel({
               onChange={(e) => onSortKeysChange(e.target.checked)}
               className="accent-[var(--accent)]"
             />
-            Sort keys when formatting
+            {sortLabel}
           </label>
           <label className="flex items-start gap-2 text-xs cursor-pointer select-none">
             <input
@@ -374,30 +379,40 @@ export default function ContextPanel({
               className="accent-[var(--accent)] mt-0.5"
             />
             <span>
-              Keep my JSON while I use other tools
+              Keep my {docLabel} while I use other tools
               <span className="block text-[10px] opacity-60">
                 Stored only in this browser tab and cleared when you close it.
               </span>
             </span>
           </label>
-          <label htmlFor="explore-extra-secret-keys" className="block text-[11px] opacity-70 mt-3 mb-1">
+          <label htmlFor={`${idPrefix}-extra-secret-keys`} className="block text-[11px] opacity-70 mt-3 mb-1">
             Extra keys to mask
           </label>
           <input
-            id="explore-extra-secret-keys"
+            id={`${idPrefix}-extra-secret-keys`}
             type="text"
             value={extraSecretKeys}
             onChange={(e) => onExtraSecretKeysChange(e.target.value)}
             placeholder="e.g. tenantKey, merchant_pin"
             className="w-full px-2 py-1.5 text-xs font-mono rounded-md border border-[var(--border-color)] bg-[var(--bg-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--accent)]"
           />
-          <p className="text-[10px] opacity-60 mt-1">
-            Comma-separated. Mask secrets already covers passwords, tokens, API keys, private keys,
-            client secrets and similar names in any spelling (accessToken, access_token…).
-          </p>
+          <p className="text-[10px] opacity-60 mt-1">{maskHelp}</p>
         </div>
       </div>
     </aside>
+  );
+}
+
+/** A path in one line; with `endFirst`, a long path loses its start ("…/order/item[2]/@sku"). */
+function PathText({ path, endFirst }) {
+  return endFirst ? (
+    <code className="font-mono truncate flex-1 text-left" dir="rtl" title={path}>
+      <bdi dir="ltr">{path}</bdi>
+    </code>
+  ) : (
+    <code className="font-mono truncate flex-1" title={path}>
+      {path}
+    </code>
   );
 }
 

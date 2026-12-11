@@ -5,6 +5,7 @@ import NavigationRail from "./components/NavigationRail";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import JsonViewer from "./components/JsonViewer";
 import JsonDiffViewer from "./components/JsonDiffViewer";
+import XmlViewer from "./components/XmlViewer";
 import JsonToCsvViewer from "./components/JsonToCsvViewer";
 import JwtDecoder from "./components/JwtDecoder";
 import Base64Viewer from "./components/Base64Viewer";
@@ -36,6 +37,7 @@ function App() {
               <Routes>
                 <Route path="/" element={<JsonViewer />} />
                 <Route path="/diff" element={<JsonDiffViewer />} />
+                <Route path="/xml" element={<XmlViewer />} />
                 <Route path="/csv" element={<JsonToCsvViewer />} />
                 <Route path="/base64" element={<Base64Viewer />} />
                 <Route path="/url" element={<UrlViewer />} />

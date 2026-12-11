@@ -7,6 +7,7 @@
  * the original text; formatting, key order and every other value are kept.
  */
 import { analyzeJson, lineStarts, positionAt } from "./jsonTools";
+import { analyzeXml, localName, rootElement, textContent } from "./xmlTools";
 
 export const MASK = "********";
 
@@ -138,4 +139,79 @@ export function maskSecrets(text, { extraKeys = [] } = {}) {
 
   const starts = lineStarts(out);
   return { text: out, masked: masked.map((m) => ({ ...m, ...positionAt(starts, m.offset) })) };
+}
+
+/** Build the masked text and the list of masks from non-overlapping hits ({ offset, length, path, key }). */
+function applyMasks(text, hits, replacement) {
+  if (hits.length === 0) return { text, masked: [] };
+  hits.sort((a, b) => a.offset - b.offset);
+  let out = "";
+  let last = 0;
+  const masked = [];
+  for (const h of hits) {
+    out += text.slice(last, h.offset);
+    masked.push({ path: h.path, key: h.key, offset: out.length, length: replacement.length });
+    out += replacement;
+    last = h.offset + h.length;
+  }
+  out += text.slice(last);
+  const starts = lineStarts(out);
+  return { text: out, masked: masked.map((m) => ({ ...m, ...positionAt(starts, m.offset) })) };
+}
+
+/**
+ * Mask secrets in XML. Masked are:
+ *  - the text of an element named like a secret: <password>…</password>, <wsse:Password>…
+ *    (an element with child elements is searched inside instead);
+ *  - the value of an attribute named like a secret: apiKey="…";
+ *  - name/value pairs as in .NET and Java config files:
+ *    <add key="ApiSecret" value="…"/>, <entry key="password">…</entry>.
+ *
+ * Prefixes are ignored when matching names. Everything else is kept as written.
+ *
+ * @param {string} text well-formed XML
+ * @param {{ extraKeys?: string[] }} [options]
+ * @returns {{ text: string, masked: { path, key, offset, length, line, column }[] }}
+ * @throws {Error} if the text is not well-formed XML
+ */
+export function maskXmlSecrets(text, { extraKeys = [] } = {}) {
+  const analysis = analyzeXml(text);
+  if (analysis.status !== "valid") {
+    const first = analysis.errors[0];
+    throw new Error(first ? `${first.message} (line ${first.line}, column ${first.column})` : "Nothing to mask.");
+  }
+
+  const hits = [];
+  const isMasked = (s) => s.trim() === MASK;
+
+  const visit = (el) => {
+    const keyAttr = el.attributes.find(
+      (a) => ["key", "name"].includes(localName(a.name).toLowerCase()) && isSecretKey(a.value, extraKeys),
+    );
+    const valueAttr = keyAttr && el.attributes.find((a) => localName(a.name).toLowerCase() === "value");
+
+    for (const a of el.attributes) {
+      const secret = isSecretKey(localName(a.name), extraKeys) || a === valueAttr;
+      if (!secret || a.valueLength === 0 || isMasked(a.value)) continue;
+      hits.push({ offset: a.valueOffset, length: a.valueLength, path: a.path, key: a === valueAttr ? keyAttr.value : a.name });
+    }
+
+    const content = textContent(text, el);
+    if (content !== null) {
+      const secret = isSecretKey(localName(el.name), extraKeys) || (keyAttr && !valueAttr);
+      if (secret && content.trim() && !isMasked(content)) {
+        hits.push({
+          offset: el.openEnd,
+          length: el.closeOffset - el.openEnd,
+          path: el.path,
+          key: keyAttr && !isSecretKey(localName(el.name), extraKeys) ? keyAttr.value : el.name,
+        });
+      }
+      return;
+    }
+    for (const c of el.children) if (c.type === "element") visit(c);
+  };
+  visit(rootElement(analysis.tree));
+
+  return applyMasks(text, hits, MASK);
 }

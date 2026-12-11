@@ -13,6 +13,7 @@ import {
   ArrowRight,
   BookOpen,
   Tag,
+  CodeXml,
 } from "lucide-react";
 
 /* ---------- Content ---------- */
@@ -49,6 +50,23 @@ const TOOLS = [
       "Click a change, or use the arrows, to jump to it on both sides. Copy summary copies the list; Copy JSON Patch copies a standard RFC 6902 patch that turns the left document into the right one.",
     ],
     tip: "Format both (optionally sorting keys) before a Text comparison to remove differences that are only formatting.",
+  },
+  {
+    id: "xml",
+    path: "/xml",
+    icon: CodeXml,
+    name: "XML",
+    summary: "View, validate, format, search and mask XML.",
+    steps: [
+      "Paste or type XML, use Upload, or drop a .xml file (also .svg, .xsd, .wsdl, .plist, .config…) onto the editor. Sample loads a SOAP-style example.",
+      "Validation checks that the XML is well-formed as you type: unclosed or mismatched tags, duplicate attributes, unquoted attribute values, a bare & or < and unknown entities, more than one root element, and text outside the root. Each problem has a line and column; click it to jump there. Schemas (XSD, DTD) are not checked.",
+      "Format puts each child element on its own line with the indent chosen under Options. Text is never changed: an element holding text, including mixed text and tags such as <p>Hi <b>you</b></p>, is kept exactly as written inside, and so is anything under xml:space=\"preserve\". Comments, CDATA, the <?xml?> declaration and quote styles are kept.",
+      "Minify removes only the whitespace between tags. Sort attributes when formatting (under Options) puts namespace declarations first, then the other attributes by name; child elements are never reordered, because their order matters in XML.",
+      "Mask replaces secret values with ******** so the XML is safe to share: the text of elements such as <password> or <wsse:Password>, attributes such as apiKey=\"…\", and name/value pairs such as <add key=\"ClientSecret\" value=\"…\"/> or <entry key=\"token\">…</entry>. It uses the same names as Explore, and the same Extra keys to mask. Ctrl+Z (⌘Z) undoes it.",
+      "Search finds element and attribute names, values and text, or paths such as order/item[2]/@sku. Paths are XPath-style: a name that repeats among its siblings gets a [n] number, starting at 1.",
+      "Tree shows elements with their @attributes, text, CDATA and comments. Expand all, collapse all, or open a few levels, then Copy path or Show in code.",
+    ],
+    tip: "Pasted XML into Explore by mistake? Explore notices and offers Open in XML, which moves the text over.",
   },
   {
     id: "csv",
@@ -275,8 +293,8 @@ export default function Docs() {
               <ul className="space-y-2 text-sm leading-relaxed opacity-90 list-disc pl-5">
                 <li>Nothing you paste, type or open is sent to a server.</li>
                 <li>
-                  Explore (when "Keep my JSON while I use other tools" is on) and Diff keep your text in this browser
-                  tab only. It is cleared when you close the tab.
+                  Explore and XML (when "Keep my … while I use other tools" is on) and Diff keep your text in this
+                  browser tab only. It is cleared when you close the tab.
                 </li>
                 <li>Your theme and some tool options (such as Explore's indent and Diff's compare mode) are saved in this browser.</li>
                 <li>A tab's name and colour are kept in that browser tab only.</li>

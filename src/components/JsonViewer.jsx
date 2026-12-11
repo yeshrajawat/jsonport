@@ -12,6 +12,7 @@ import {
   Code2,
   ListTree,
   EyeOff,
+  CodeXml,
 } from "lucide-react";
 import Editor from "@monaco-editor/react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -22,6 +23,7 @@ import { useTheme, monacoThemeFor, defineMonacoThemes } from "../context/theme";
 import { analyzeJson, printJson, searchIndex, repairJson } from "../utils/jsonTools";
 import { downloadText } from "../utils/fileName";
 import { maskSecrets, parseExtraKeys } from "../utils/secrets";
+import { looksLikeXml } from "../utils/xmlTools";
 
 /* ---------- Settings ---------- */
 
@@ -366,6 +368,7 @@ export default function JsonViewer() {
     warn: "bg-[var(--warning-soft)] text-[var(--warning)]",
   };
   const treeReady = analysis.status === "valid" && !checking;
+  const showXmlHint = analysis.status === "invalid" && !checking && looksLikeXml(checkedText);
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -449,6 +452,19 @@ export default function JsonViewer() {
         {flash && (
           <div role="status" className={`px-4 py-2 text-xs border-b border-[var(--border-color)] ${flashColors[flash.kind]}`}>
             {flash.text}
+          </div>
+        )}
+
+        {showXmlHint && (
+          <div className="flex items-center gap-2 px-4 py-2 text-xs border-b border-[var(--border-color)] bg-[var(--bg-secondary)]">
+            <CodeXml size={14} className="text-[var(--accent)] flex-shrink-0" />
+            <span>This looks like XML, not JSON.</span>
+            <button
+              onClick={() => navigate("/xml", { state: { xml: jsonText } })}
+              className="px-2 py-1 rounded-md text-[11px] font-medium bg-[var(--accent)] text-white hover:opacity-90 cursor-pointer"
+            >
+              Open in XML
+            </button>
           </div>
         )}
 

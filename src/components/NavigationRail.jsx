@@ -11,6 +11,7 @@ import {
   Lock,
   Link2,
   Code2,
+  CodeXml,
 } from "lucide-react";
 
 /**
@@ -32,6 +33,7 @@ export default function NavigationRail() {
       items: [
         { id: "validate", label: "Explore", icon: CheckCircle, path: "/" },
         { id: "diff", label: "Diff", icon: ArrowLeftRight, path: "/diff" },
+        { id: "xml", label: "XML", icon: CodeXml, path: "/xml" },
       ],
     },
     {

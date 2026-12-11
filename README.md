@@ -29,6 +29,15 @@ View, validate, format, search and repair JSON in a Monaco (VS Code) editor.
 
 ![Explore tree view in dark mode](docs/screenshots/explore-dark.png)
 
+### XML
+
+- **Well-formedness check** as you type: unclosed or mismatched tags, duplicate attributes, unquoted values, a bare `&` or `<`, unknown entities, more than one root. Every problem has a line and column; click to jump to it.
+- **Safe formatting:** Format and Minify only change whitespace between tags. Text, mixed content (`<p>Hi <b>you</b></p>`), `xml:space="preserve"`, comments, CDATA and quote styles are kept. Optionally sort attributes; elements are never reordered.
+- **Mask secrets** in elements (`<password>`, `<wsse:Password>`), attributes (`apiKey="…"`) and key/value pairs (`<add key="ClientSecret" value="…"/>`).
+- **Search and Tree view** with XPath-style paths such as `/Envelope/Body/order/item[2]/@sku`.
+- **Statistics:** size, lines, elements, attributes, text nodes, comments, namespaces and depth.
+- Paste XML into Explore and it offers to open it here.
+
 ### Diff
 
 Compare two JSON documents.
@@ -97,7 +106,7 @@ Compare two JSON documents.
 All processing happens locally in your browser.
 
 - Nothing you paste, type or open is sent to a server.
-- Explore (optional) and Diff keep your text in the current browser tab only (`sessionStorage`), cleared when the tab closes.
+- Explore and XML (optional) and Diff keep your text in the current browser tab only (`sessionStorage`), cleared when the tab closes.
 - Your theme and a few tool options are saved in `localStorage`.
 
 ---
@@ -138,7 +147,7 @@ Then open http://localhost:5173.
 src/
   components/      One component per tool, plus the app shell (header, sidebar, footer)
   components/ui/   Shared UI pieces (cards, tabs, copy/paste buttons, notes)
-  utils/           Tool logic with tests: jsonTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url, stringJson
+  utils/           Tool logic with tests: jsonTools, xmlTools, jsonDiff, jsonToCsv, jwtDecoder, jwtVerify, base64, url, stringJson
   context/         Theme state
 docs/screenshots/  Images used in this README
 ```

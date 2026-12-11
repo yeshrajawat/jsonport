@@ -12,6 +12,7 @@ export default function Changelog() {
       tag: "Latest",
       changes: {
         added: [
+          "XML: validate, format, minify, search, mask secrets and browse XML as a tree, with XPath-style paths; Explore offers to open pasted XML there",
           "Name this tab: give a browser tab a name and colour, shown in its title and icon, to tell several JSONPort tabs apart",
           "Explore: Mask secrets replaces passwords, tokens, API keys and other secret values with ********; extra key names can be added under Options",
           "JSON to CSV: pick which columns to keep; unticked columns are left out of the preview, Copy and Download",
