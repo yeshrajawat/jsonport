@@ -161,6 +161,9 @@ JSONPort is a static site: `npm run build` produces a `dist/` folder that can be
 (Vercel, Netlify, GitHub Pages and so on). Because the app uses client-side routing, configure the host to serve
 `index.html` for unknown paths.
 
+The repository is set up for Cloudflare Workers: `wrangler.jsonc` publishes `dist/` and handles those paths, and
+`public/_headers` sets caching.
+
 ---
 
 ## 💡 Ideas

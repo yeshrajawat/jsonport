@@ -1,0 +1,12 @@
+{
+  // Cloudflare publishes dist/ as a static site. No server code runs.
+  "name": "jsonport",
+  "compatibility_date": "2026-12-17",
+  "assets": {
+    "directory": "./dist",
+    // Serves index.html for routes like /jwt or /diff.
+    "not_found_handling": "single-page-application"
+  },
+  // Lets Cloudflare build a preview for each pull request.
+  "previews": {}
+}
